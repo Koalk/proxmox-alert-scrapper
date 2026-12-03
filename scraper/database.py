@@ -29,6 +29,17 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 
+class _ClosingConnection(sqlite3.Connection):
+    """sqlite3's `with conn:` only commits/rolls back and leaves the connection
+    open (leaking handles, and holding file locks on Windows). Close on exit too."""
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            return super().__exit__(exc_type, exc, tb)
+        finally:
+            self.close()
+
+
 class ListingDatabase:
     def __init__(self, db_path: str):
         self.db_path = Path(db_path)
@@ -36,7 +47,7 @@ class ListingDatabase:
         self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=30, factory=_ClosingConnection)
         conn.row_factory = sqlite3.Row
         return conn
 

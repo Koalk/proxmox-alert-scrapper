@@ -81,8 +81,8 @@ def setup_logging(log_path: str):
 
 
 def load_config(config_path) -> dict:
-    with open(config_path) as f:
-        return yaml.safe_load(f)
+    with open(config_path, encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
 
 
 def apply_defaults(searches: list, defaults: dict) -> list:
@@ -237,7 +237,7 @@ async def main():
             if not review_path.exists():
                 logger.error(f"--send-reviewed-email: review file not found: {review_path}")
                 sys.exit(1)
-            with open(review_path) as f:
+            with open(review_path, encoding="utf-8") as f:
                 review = json.load(f)
 
         # Build annotations dict {listing_id -> {action, reason}}
@@ -503,6 +503,7 @@ async def main():
     json_path = config.get("output", {}).get(
         "json_path", "/opt/ev-scraper/data/latest_results.json"
     )
+    export = None   # stays None if the export below fails (dashboard push is then skipped)
     try:
         logger.info(f"Writing JSON export → {json_path}")
         Path(json_path).parent.mkdir(parents=True, exist_ok=True)
@@ -518,7 +519,7 @@ async def main():
             "price_changes":        updated_listings,
             "all_current_listings": db.get_all_active(),
         }
-        with open(json_path, "w") as f:
+        with open(json_path, "w", encoding="utf-8") as f:
             json.dump(export, f, indent=2, default=str)
         logger.info(f"JSON written → {json_path}")
     except Exception as exc:
@@ -531,7 +532,7 @@ async def main():
     # for the agent to review.  The agent writes reviewed_results.json which
     # the ev-scraper-review timer later fetches via GET /api/ev-review.
     agent_url = config.get("agent_dashboard_url", "")
-    if agent_url and (args.defer_email or args.dry_run is False):
+    if agent_url and export is not None and (args.defer_email or not args.dry_run):
         push_url = agent_url.rstrip("/") + "/api/ev-results"
         try:
             import httpx as _httpx

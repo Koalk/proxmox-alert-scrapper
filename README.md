@@ -302,8 +302,8 @@ Paste the `new_listings` array into a Claude conversation and ask:
 ## Testing
 
 ```bash
-# Install pytest (already in requirements.txt)
-pip install -r requirements.txt
+# Install pytest (dev requirements)
+pip install -r requirements-dev.txt
 
 # Unit tests — instant, no network needed
 pytest tests/test_unit.py -v

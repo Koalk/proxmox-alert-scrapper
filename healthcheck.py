@@ -15,7 +15,7 @@ import json
 import logging
 import sqlite3
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
@@ -32,6 +32,15 @@ WARN = "⚠️ "
 FAIL = "❌"
 
 
+def _parse_utc(ts: str, naive_is_local: bool = False) -> datetime:
+    """Parse an ISO timestamp into an aware UTC datetime.
+    Naive values are taken as UTC, or as local time when naive_is_local."""
+    dt = datetime.fromisoformat(ts)
+    if dt.tzinfo is None:
+        dt = dt.astimezone() if naive_is_local else dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def check_db(db_path: str) -> tuple[bool, str]:
     if not Path(db_path).exists():
         return False, f"{FAIL} Database not found at {db_path}"
@@ -43,8 +52,8 @@ def check_db(db_path: str) -> tuple[bool, str]:
         ).fetchone()
         if not run:
             return False, f"{WARN} No runs recorded in database yet"
-        last_run = datetime.fromisoformat(run["started_at"])
-        age = datetime.utcnow() - last_run
+        last_run = _parse_utc(run["started_at"])
+        age = datetime.now(timezone.utc) - last_run
         total = conn.execute("SELECT COUNT(*) FROM listings").fetchone()[0]
         conn.close()
         if age > timedelta(hours=36):
@@ -67,11 +76,12 @@ def check_json(json_path: str) -> tuple[bool, str]:
     if not Path(json_path).exists():
         return False, f"{WARN} JSON output not found at {json_path} (first run?)"
     try:
-        with open(json_path) as f:
+        with open(json_path, encoding="utf-8") as f:
             data = json.load(f)
         ts = data.get("generated_at", "")
         if ts:
-            age = datetime.utcnow() - datetime.fromisoformat(ts)
+            # main.py writes a naive *local* timestamp here
+            age = datetime.now(timezone.utc) - _parse_utc(ts, naive_is_local=True)
             if age > timedelta(hours=36):
                 return False, (
                     f"{FAIL} JSON is {age.total_seconds()/3600:.1f}h old — "
@@ -87,7 +97,7 @@ def check_log(log_path: str) -> tuple[bool, str]:
     if not Path(log_path).exists():
         return False, f"{WARN} Log file not found at {log_path}"
     try:
-        with open(log_path) as f:
+        with open(log_path, encoding="utf-8", errors="replace") as f:
             lines = f.readlines()
         # Look at last 200 lines for errors
         recent = lines[-200:]
@@ -158,7 +168,7 @@ def send_alert_email(config: dict, issues: list):
 
     try:
         ctx = ssl.create_default_context()
-        with smtplib.SMTP(email_cfg["smtp_host"], int(email_cfg["smtp_port"])) as s:
+        with smtplib.SMTP(email_cfg["smtp_host"], int(email_cfg["smtp_port"]), timeout=30) as s:
             s.starttls(context=ctx)
             s.login(email_cfg["smtp_user"], email_cfg["smtp_password"])
             s.sendmail(email_cfg["smtp_user"], email_cfg["to"], msg.as_string())
@@ -180,7 +190,7 @@ def main():
     )
     args = parser.parse_args()
 
-    with open(args.config) as f:
+    with open(args.config, encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
     db_path   = config.get("database", {}).get("path", "/opt/ev-scraper/data/listings.db")

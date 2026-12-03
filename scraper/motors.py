@@ -36,7 +36,7 @@ from playwright.async_api import (
     async_playwright, BrowserContext, Page, TimeoutError as PWTimeout,
 )
 
-from scraper.autotrader import Listing, _jitter, _STEALTH_JS
+from scraper.autotrader import Listing, _chrome_ua, _jitter, _STEALTH_JS
 
 logger = logging.getLogger(__name__)
 
@@ -127,11 +127,7 @@ class MotorsScraper:
             )
             context = await browser.new_context(
                 viewport={"width": 1440, "height": 900},
-                user_agent=(
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    "Chrome/124.0.0.0 Safari/537.36"
-                ),
+                user_agent=_chrome_ua(browser, "Windows NT 10.0; Win64; x64"),
                 locale="en-GB",
                 timezone_id="Europe/London",
             )

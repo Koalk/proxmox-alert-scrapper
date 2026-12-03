@@ -55,6 +55,21 @@ _STEALTH_JS = """
 }
 """
 
+# Dealer takes a trade-in / part-exchange. Marker text is also what the emailer
+# looks for to draw the big "+" next to the price.
+PART_EXCHANGE_FLAG = "➕ Part-exchange welcome"
+_PART_EXCHANGE_RE = re.compile(
+    r"\b(?:"
+    r"part[- ]?exchange(?:s)?\s+(?:welcome|considered|accepted|available)"
+    r"|(?:welcome|considered|accepted|available)\s+(?:for\s+)?part[- ]?exchange"
+    r"|part[- ]?ex(?:change)?\s+(?:welcome|considered|accepted)"
+    r"|px\s+(?:welcome|considered|accepted)"
+    r"|(?:we\s+)?(?:take|accept|welcome)\s+(?:your\s+)?(?:part[- ]?exchange|trade[- ]?ins?|px)"
+    r"|trade[- ]?ins?\s+(?:welcome|considered|accepted)"
+    r")\b",
+    re.I,
+)
+
 # --- Spec extraction: body-text fallback constants and helper ---
 
 # Known AutoTrader key-spec label words that appear as standalone lines in inner_text
@@ -184,6 +199,28 @@ def _jitter(base: float, factor: float = 0.3) -> float:
     return max(0.5, base + random.uniform(-base * factor, base * factor))
 
 
+def _chrome_ua(browser, platform: str = "X11; Linux x86_64") -> str:
+    """User-Agent matching the Chromium Playwright actually launched.
+    A hardcoded old version next to a new real engine is a fingerprinting tell."""
+    try:
+        major = str(browser.version).split(".")[0]
+        if not major.isdigit():
+            raise ValueError(major)
+    except Exception:
+        major = "124"
+    return (
+        f"Mozilla/5.0 ({platform}) AppleWebKit/537.36 "
+        f"(KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
+    )
+
+
+def _mentions(text: str, terms) -> bool:
+    """True if any term appears in text as a whole word/phrase (not a substring:
+    'soh' must not match 'Soho', 'fleet' must not match 'Fleetwood').
+    An optional plural 's' is allowed ('taxis', 'write-offs')."""
+    return any(re.search(rf"(?<!\w){re.escape(t)}s?(?!\w)", text) for t in terms)
+
+
 def build_autotrader_url(cfg: dict, page_num: int = 1) -> str:
     # fuel_type may be a single string or a list (AutoTrader accepts the
     # fuel-type param repeated, e.g. Petrol + Petrol Hybrid).
@@ -240,10 +277,7 @@ class AutoTraderScraper:
             )
             context = await browser.new_context(
                 viewport={"width": 1366, "height": 768},
-                user_agent=(
-                    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-                ),
+                user_agent=_chrome_ua(browser),
                 locale="en-GB",
                 timezone_id="Europe/London",
                 java_script_enabled=True,
@@ -805,8 +839,8 @@ class AutoTraderScraper:
         except Exception:
             page_text = ""
 
-        if "battery" in page_text and any(
-            w in page_text for w in ("certificate", "health report", "aviloo", "soh")
+        if "battery" in page_text and _mentions(
+            page_text, ("certificate", "health report", "aviloo", "soh")
         ):
             flags.append("🔋 Battery cert mentioned")
         if mileage is not None:
@@ -817,12 +851,19 @@ class AutoTraderScraper:
             elif mileage > 60000:
                 flags.append(f"⚠️ Higher mileage ({mileage:,}mi)")
             # 25k–60k is normal — no flag needed
-        if any(w in page_text for w in ("write-off", "category s", "category n", "cat s", "cat n")):
+        if _mentions(page_text, ("write-off", "category s", "category n", "cat s", "cat n")):
             flags.append("🚨 Write-off language detected — check HPI")
         if seller_type == "private":
             flags.append("👤 Private seller")
         if "warranty" in page_text:
             flags.append("🛡️ Warranty mentioned")
+        # Dealer would take a trade-in / part-exchange. The emailer renders this
+        # flag as a big "+" next to the price (PART_EXCHANGE_FLAG is the marker).
+        if seller_type != "private":
+            px = _PART_EXCHANGE_RE.search(page_text)
+            if px:
+                logger.info(f"  part-exchange match for {listing_id}: {px.group(0)!r}")
+                flags.append(PART_EXCHANGE_FLAG)
         # Threshold is configurable: the EV search wanted 13000, a sub-£10k
         # petrol search would flag every listing (set flags.very_low_price).
         low_price = (self.config.get("flags") or {}).get("very_low_price", 13000)
@@ -837,7 +878,7 @@ class AutoTraderScraper:
             "fleet", "rental", "hire car", "ex fleet", "ex-fleet",
             "company car", "lease return", "minicab", "hackney",
         ]
-        if any(s in page_text for s in commercial_signals):
+        if _mentions(page_text, commercial_signals):
             flags.append("🚕 Commercial use signals found — verify history")
         if search_name == "Hyundai Ioniq 5" and year in (2022, 2023, 2024):
             flags.append("⚠️ ICCU recall risk — verify software fix applied (2022-24 models)")

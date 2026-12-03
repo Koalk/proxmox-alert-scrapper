@@ -24,7 +24,7 @@ import asyncio
 import logging
 import random
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 from urllib.parse import urlencode
 
@@ -32,7 +32,7 @@ from playwright.async_api import (
     async_playwright, Page, BrowserContext, TimeoutError as PWTimeout,
 )
 
-from scraper.autotrader import Listing, _jitter, _STEALTH_JS
+from scraper.autotrader import Listing, _chrome_ua, _jitter, _STEALTH_JS
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +153,7 @@ class CarGurusScraper:
         self.search_delay    = lim.get("search_delay_ms", 10000) / 1000
         self.max_per_search  = lim.get("max_listings_per_search", 20)
         self.max_images      = lim.get("max_images_per_listing", 3)
+        self.max_pages       = lim.get("max_pages_per_search", 2)
         # Hard ceiling on any single search — prevents one hung page freezing
         # the entire run. Default 4 minutes; CarGurus pages can be slow.
         self.search_timeout  = lim.get("cargurus_search_timeout_s", 240)
@@ -171,11 +172,7 @@ class CarGurusScraper:
             )
             context = await browser.new_context(
                 viewport={"width": 1440, "height": 900},
-                user_agent=(
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    "Chrome/124.0.0.0 Safari/537.36"
-                ),
+                user_agent=_chrome_ua(browser, "Windows NT 10.0; Win64; x64"),
                 locale="en-GB",
                 timezone_id="Europe/London",
             )
@@ -232,7 +229,7 @@ class CarGurusScraper:
         expected_model = at_cfg.get("model", "").lower()
         page_num = 1
 
-        while len(listings) < self.max_per_search:
+        while len(listings) < self.max_per_search and page_num <= self.max_pages:
             url  = build_cargurus_url(at_cfg, page_num)
             page = await context.new_page()
             try:
@@ -533,5 +530,5 @@ class CarGurusScraper:
             image_urls=[img] if img and len(img) > 20 else [],
             attention_check=" | ".join(flags),
             search_name=search_name,
-            scraped_at=datetime.utcnow().isoformat(),
+            scraped_at=datetime.now(timezone.utc).isoformat(),
         )

@@ -22,6 +22,7 @@ KEY GOTCHAS:
   - If run_errors is non-empty a red error banner is prepended to the email.
 """
 
+import html
 import json
 import logging
 import smtplib
@@ -39,6 +40,11 @@ from scraper.email_theme import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _e(value) -> str:
+    """HTML-escape untrusted text (scraped listing data, AI review text, errors)."""
+    return html.escape("" if value is None else str(value), quote=True)
 
 # ---------------------------------------------------------------------------
 # Candidate reference info — shown as a collapsible spoiler on each card.
@@ -162,7 +168,7 @@ def _car_card(listing: dict, badge: str = "", ai_review: dict | None = None,
     images_html = ""
     for img_url in (listing.get("image_urls") or [])[:3]:
         images_html += (
-            f'<img src="{img_url}" style="width:200px;height:130px;'
+            f'<img src="{_e(img_url)}" style="width:200px;height:130px;'
             f'object-fit:cover;border-radius:6px;margin:3px;" '
             f'alt="car photo">'
         )
@@ -173,13 +179,22 @@ def _car_card(listing: dict, badge: str = "", ai_review: dict | None = None,
     mileage_str = (
         theme["miles"].format(m=f"{listing['mileage']:,}") if listing.get("mileage") else "—"
     )
-    year_str = str(listing.get("year") or "—")
+    year_str = _e(listing.get("year") or "—")
     dist_str = (
         theme["miles_away"].format(d=listing["distance_miles"])
         if listing.get("distance_miles")
-        else listing.get("location", "")
+        else _e(listing.get("location"))
     )
-    attention = listing.get("attention_check", "")
+    attention = listing.get("attention_check") or ""
+
+    # Dealer takes trade-ins (flag set by scraper/autotrader.py): big green "+"
+    px_html = (
+        '<span title="Part-exchange welcome" style="display:inline-block;'
+        'background:#28a745;color:#fff;font-size:26px;font-weight:bold;'
+        'line-height:30px;width:30px;height:30px;text-align:center;'
+        'border-radius:50%;margin-right:8px;vertical-align:middle;">+</span>'
+        if "Part-exchange" in attention else ""
+    )
     flags_html = ""
     if attention:
         for flag in attention.split(" | "):
@@ -187,7 +202,7 @@ def _car_card(listing: dict, badge: str = "", ai_review: dict | None = None,
                 flags_html += (
                     f'<span style="display:inline-block;background:#f0f4ff;'
                     f'border:1px solid #c5d0f5;border-radius:12px;padding:2px 8px;'
-                    f'font-size:12px;margin:2px;">{flag.strip()}</span>'
+                    f'font-size:12px;margin:2px;">{_e(flag.strip())}</span>'
                 )
 
     badge_html = ""
@@ -210,18 +225,19 @@ def _car_card(listing: dict, badge: str = "", ai_review: dict | None = None,
                 f'<div style="margin-top:8px;padding:6px 10px;'
                 f'background:#eaf7ec;border-left:3px solid #28a745;'
                 f'border-radius:4px;font-size:12px;color:#155724;">'
-                f'✅ <strong>AI Pick:</strong> {reason}</div>'
+                f'✅ <strong>AI Pick:</strong> {_e(reason)}</div>'
             )
         elif action == "flagged":
             ai_badge_html = (
                 f'<div style="margin-top:8px;padding:6px 10px;'
                 f'background:#fff8e1;border-left:3px solid #ffc107;'
                 f'border-radius:4px;font-size:12px;color:#856404;">'
-                f'⚠️ <strong>AI Flag:</strong> {reason}</div>'
+                f'⚠️ <strong>AI Flag:</strong> {_e(reason)}</div>'
             )
 
-    seller_str = listing.get("seller_name", "") or listing.get("seller_type", "")
-    spec = listing.get("spec_summary", "")[:120]
+    seller_str = _e(listing.get("seller_name") or listing.get("seller_type") or "")
+    spec = _e((listing.get("spec_summary") or "")[:120])
+    url = _e(listing.get("url") or "")
     source_labels = {
         "autotrader": "AutoTrader",
         "cargurus": "CarGurus",
@@ -235,16 +251,16 @@ def _car_card(listing: dict, badge: str = "", ai_review: dict | None = None,
       <div style="margin-bottom:8px;">
         {badge_html}
         <span style="font-size:11px;color:#888;">
-          {listing.get('search_name','')}
+          {_e(listing.get('search_name'))}
         </span>
       </div>
       <h3 style="margin:0 0 4px;font-size:16px;">
-        <a href="{listing['url']}" style="color:{theme['link']};text-decoration:none;">
-          {listing.get('title','')}
+        <a href="{url}" style="color:{theme['link']};text-decoration:none;">
+          {_e(listing.get('title'))}
         </a>
       </h3>
       <div style="font-size:22px;font-weight:bold;color:#222;margin:4px 0;">
-        {price_str}
+        {px_html}{price_str}
         <span style="font-size:14px;font-weight:normal;color:#666;margin-left:8px;">
           {year_str} &bull; {mileage_str} &bull; {dist_str}
         </span>
@@ -256,7 +272,7 @@ def _car_card(listing: dict, badge: str = "", ai_review: dict | None = None,
       {ai_badge_html}
       {_candidate_info_block(listing.get('search_name', ''), theme)}
       <div style="margin-top:10px;">
-        <a href="{listing['url']}"
+        <a href="{url}"
            style="background:{theme['accent']};color:{theme['accent_fg']};padding:8px 18px;
                   border-radius:6px;text-decoration:none;font-size:13px;font-weight:bold;">
           {theme["btn"].format(source=source_label)}
@@ -294,7 +310,7 @@ def _update_banner(update_info: dict) -> str:
 
 def _error_banner(errors: list[str], theme: dict | None = None) -> str:
     theme = theme or PLAIN
-    items = "".join(f"<li style='margin:4px 0;'>{e}</li>" for e in errors)
+    items = "".join(f"<li style='margin:4px 0;'>{_e(e)}</li>" for e in errors)
     return f"""
     <div style="background:#fff0f0;border:1px solid #f5c6cb;border-radius:8px;
                 padding:14px 18px;margin:20px 0;">
@@ -320,7 +336,7 @@ def _ai_summary_banner(annotations: dict) -> str:
     if flagged:
         parts.append(f"{len(flagged)} flagged")
     summary_line = " &bull; ".join(parts) if parts else "No listings reviewed"
-    verdict_html = f'<p style="margin:4px 0 0;font-size:13px;color:#555;">{verdict}</p>' if verdict else ""
+    verdict_html = f'<p style="margin:4px 0 0;font-size:13px;color:#555;">{_e(verdict)}</p>' if verdict else ""
     return f"""
     <div style="background:#f0f7ff;border:1px solid #b8d4f8;border-radius:8px;
                 padding:14px 18px;margin:20px 0;">
@@ -440,7 +456,7 @@ def build_html_email(
         min_p = f"£{min(prices):,}" if prices else "—"
         summary_rows += f"""
         <tr>
-          <td style="padding:6px 10px;">{name}</td>
+          <td style="padding:6px 10px;">{_e(name)}</td>
           <td style="padding:6px 10px;text-align:center;">{len(items)}</td>
           <td style="padding:6px 10px;text-align:right;">{min_p}</td>
         </tr>
@@ -677,7 +693,7 @@ def send_email(
     try:
         context = ssl.create_default_context()
         with smtplib.SMTP(
-            email_cfg["smtp_host"], int(email_cfg["smtp_port"])
+            email_cfg["smtp_host"], int(email_cfg["smtp_port"]), timeout=30
         ) as server:
             server.ehlo()
             server.starttls(context=context)
