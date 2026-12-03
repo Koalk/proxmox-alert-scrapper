@@ -157,7 +157,8 @@ email:
   theme: "rotate"            # plain | rotate | batman | kevin | potter | italia
   recipient_name: "Enrico"
   welcome: false             # true = one-off welcome block (forces the batman theme)
-sources: [autotrader]        # CarGurus/Motors are electric-only in code; leave them out
+sources: [autotrader, cazoo]   # CarGurus/Motors are electric-only in code (Motors is dead); leave them out.
+                             # Cazoo is opt-in (absent key = autotrader/motors/cargurus); --skip-cazoo skips it
 ```
 
 `plain` is the original English layout. The Italian themes only change what surrounds the

@@ -1,0 +1,313 @@
+[
+ {
+  "id": 80357723,
+  "businessVehicleId": "80357723",
+  "aeVehicleId": "AETV51369697",
+  "make": "Toyota",
+  "model": "Yaris",
+  "trim": "GR Sport",
+  "title": "2023  1.5 Hybrid GR Sport 5dr CVT",
+  "price": {
+   "currentFullPriceIncVAT": 15998,
+   "currentFullPriceExcVAT": 15998,
+   "priceHistory": [],
+   "reduced": false,
+   "priceReduction": {
+    "kind": "ineligible",
+    "reason": "insufficientHistory"
+   },
+   "isVATQualifying": false
+  },
+  "mileage": 35929,
+  "engineSize": 1490,
+  "bhp": 116,
+  "kw": 85,
+  "bodyType": "Hatchback",
+  "colour": "White",
+  "fuelType": "Hybrid - Petrol/Electric",
+  "transmission": "Automatic",
+  "dealerHighlight": {
+   "dealerId": 44465,
+   "dealerGroupId": 1016,
+   "name": "Arnold Clark Vauxhall (Stirling)",
+   "hidePhoneNumber": false,
+   "isVerified": true,
+   "openingHours": {
+    "isOutOfHours": false
+   },
+   "rating": {
+    "provider": "TrustPilot",
+    "dealerReviewId": "4bdc6e65000064000505c245",
+    "numberOfReviews": 197773,
+    "rating": 4.7
+   },
+   "address": {
+    "town": "Stirling",
+    "latitude": 56.095044,
+    "longitude": -3.934044
+   },
+   "phone": "0123456789"
+  },
+  "registrationDate": "2023-08-11T00:00:00.000Z",
+  "year": 2023,
+  "recentlyAdded": false,
+  "dateListed": "2026-10-26T18:11:53.600Z",
+  "hpiCheck": {
+   "checked": false,
+   "stolen": false,
+   "scrapped": false,
+   "importedEU": false,
+   "imported": false,
+   "exported": false,
+   "changedColour": false,
+   "changedRegistrationPlate": false,
+   "changedRegistrationPlateCount": 0
+  },
+  "lowMileage": false,
+  "sellStatus": "FOR_SALE",
+  "buildVersion": "0",
+  "ulezStatus": "EXEMPT",
+  "salesTagLine": "We make car buying easy",
+  "previousOwners": 0,
+  "distance": 28.05548932644494,
+  "sellerType": "DEALER",
+  "dealerId": 44465,
+  "seller": {
+   "displayName": "Arnold Clark Vauxhall (Stirling)",
+   "locality": "Stirling"
+  },
+  "vehicleType": "car",
+  "links": {
+   "self": "/cars-for-sale/80357723/",
+   "contact": "/cars-for-sale/80357723/contact/",
+   "finance": "/cars-for-sale/80357723/finance-enquiry/"
+  },
+  "images": {
+   "imageCount": 19,
+   "images": [
+    {
+     "medium": "https://cdn.images.autoexposure.co.uk/AETA40874/AETV51369697_1e.jpg",
+     "thumbnail": "https://cdn.images.autoexposure.co.uk/AETA40874/AETV51369697_1f.jpg"
+    },
+    {
+     "medium": "https://cdn.images.autoexposure.co.uk/AETA40874/AETV51369697_2e.jpg",
+     "thumbnail": "https://cdn.images.autoexposure.co.uk/AETA40874/AETV51369697_2f.jpg"
+    },
+    {
+     "medium": "https://cdn.images.autoexposure.co.uk/AETA40874/AETV51369697_3e.jpg",
+     "thumbnail": "https://cdn.images.autoexposure.co.uk/AETA40874/AETV51369697_3f.jpg"
+    },
+    {
+     "medium": "https://cdn.images.autoexposure.co.uk/AETA40874/AETV51369697_4e.jpg",
+     "thumbnail": "https://cdn.images.autoexposure.co.uk/AETA40874/AETV51369697_4f.jpg"
+    }
+   ]
+  }
+ },
+ {
+  "id": 80478854,
+  "businessVehicleId": "80478854",
+  "aeVehicleId": "AETV65137799",
+  "make": "Toyota",
+  "model": "Yaris",
+  "trim": "Icon",
+  "title": "2023  1.5 Hybrid Icon 5dr CVT",
+  "price": {
+   "currentFullPriceIncVAT": 15998,
+   "currentFullPriceExcVAT": 15998,
+   "priceHistory": [],
+   "reduced": false,
+   "priceReduction": {
+    "kind": "ineligible",
+    "reason": "insufficientHistory"
+   },
+   "isVATQualifying": false
+  },
+  "mileage": 22648,
+  "engineSize": 1490,
+  "bhp": 116,
+  "kw": 85,
+  "bodyType": "Hatchback",
+  "colour": "Grey",
+  "fuelType": "Hybrid - Petrol/Electric",
+  "transmission": "Automatic",
+  "dealerHighlight": {
+   "dealerId": 32356,
+   "dealerGroupId": 1016,
+   "name": "Arnold Clark Fiat (Dunfermline)",
+   "hidePhoneNumber": false,
+   "isVerified": true,
+   "openingHours": {
+    "isOutOfHours": false
+   },
+   "rating": {
+    "provider": "TrustPilot",
+    "dealerReviewId": "4bdc6e65000064000505c245",
+    "numberOfReviews": 197773,
+    "rating": 4.7
+   },
+   "address": {
+    "town": "Dunfermline",
+    "latitude": 56.078226,
+    "longitude": -3.420119
+   },
+   "phone": "0123456789"
+  },
+  "registrationDate": "2023-10-18T00:00:00.000Z",
+  "year": 2023,
+  "recentlyAdded": false,
+  "dateListed": "2026-11-04T12:10:42.980Z",
+  "hpiCheck": {
+   "checked": false,
+   "stolen": false,
+   "scrapped": false,
+   "importedEU": false,
+   "imported": false,
+   "exported": false,
+   "changedColour": false,
+   "changedRegistrationPlate": false,
+   "changedRegistrationPlateCount": 0
+  },
+  "lowMileage": true,
+  "sellStatus": "FOR_SALE",
+  "buildVersion": "0",
+  "ulezStatus": "EXEMPT",
+  "salesTagLine": "We make car buying easy",
+  "previousOwners": 0,
+  "distance": 12.252043028436688,
+  "sellerType": "DEALER",
+  "dealerId": 32356,
+  "seller": {
+   "displayName": "Arnold Clark Fiat (Dunfermline)",
+   "locality": "Dunfermline"
+  },
+  "vehicleType": "car",
+  "links": {
+   "self": "/cars-for-sale/80478854/",
+   "contact": "/cars-for-sale/80478854/contact/",
+   "finance": "/cars-for-sale/80478854/finance-enquiry/"
+  },
+  "images": {
+   "imageCount": 19,
+   "images": [
+    {
+     "medium": "https://cdn.images.autoexposure.co.uk/AETA96685/AETV65137799_1e.jpg",
+     "thumbnail": "https://cdn.images.autoexposure.co.uk/AETA96685/AETV65137799_1f.jpg"
+    },
+    {
+     "medium": "https://cdn.images.autoexposure.co.uk/AETA96685/AETV65137799_2e.jpg",
+     "thumbnail": "https://cdn.images.autoexposure.co.uk/AETA96685/AETV65137799_2f.jpg"
+    },
+    {
+     "medium": "https://cdn.images.autoexposure.co.uk/AETA96685/AETV65137799_3e.jpg",
+     "thumbnail": "https://cdn.images.autoexposure.co.uk/AETA96685/AETV65137799_3f.jpg"
+    },
+    {
+     "medium": "https://cdn.images.autoexposure.co.uk/AETA96685/AETV65137799_4e.jpg",
+     "thumbnail": "https://cdn.images.autoexposure.co.uk/AETA96685/AETV65137799_4f.jpg"
+    }
+   ]
+  }
+ },
+ {
+  "id": 80395626,
+  "businessVehicleId": "80395626",
+  "aeVehicleId": "AETV82751768",
+  "make": "Toyota",
+  "model": "Yaris",
+  "trim": "Design",
+  "title": "2022  1.5 Hybrid Design 5dr CVT",
+  "price": {
+   "currentFullPriceIncVAT": 15440,
+   "currentFullPriceExcVAT": 15440,
+   "priceHistory": [],
+   "reduced": false,
+   "isVATQualifying": false
+  },
+  "mileage": 12002,
+  "engineSize": 1490,
+  "bhp": 116,
+  "kw": 85,
+  "bodyType": "Hatchback",
+  "colour": "Blue",
+  "fuelType": "Hybrid - Petrol/Electric",
+  "transmission": "Automatic",
+  "dealerHighlight": {
+   "dealerId": 20366,
+   "dealerGroupId": 8335,
+   "name": "Evans Halshaw Ford Motherwell",
+   "hidePhoneNumber": false,
+   "isVerified": true,
+   "openingHours": {
+    "isOutOfHours": false
+   },
+   "rating": {
+    "provider": "TrustPilot",
+    "dealerReviewId": "4be811db000064000509f4b3",
+    "numberOfReviews": 108381,
+    "rating": 4.2
+   },
+   "address": {
+    "town": "Motherwell",
+    "latitude": 55.782921,
+    "longitude": -3.979934
+   },
+   "phone": "0123456789"
+  },
+  "registrationDate": "2022-04-20T00:00:00.000Z",
+  "year": 2022,
+  "recentlyAdded": false,
+  "dateListed": "2026-10-29T07:29:40.410Z",
+  "hpiCheck": {
+   "checked": false,
+   "stolen": false,
+   "scrapped": false,
+   "importedEU": false,
+   "imported": false,
+   "exported": false,
+   "changedColour": false,
+   "changedRegistrationPlate": false,
+   "changedRegistrationPlateCount": 0
+  },
+  "lowMileage": true,
+  "sellStatus": "FOR_SALE",
+  "buildVersion": "0",
+  "ulezStatus": "EXEMPT",
+  "previousOwners": 1,
+  "distance": 28.76363070401812,
+  "sellerType": "DEALER",
+  "dealerId": 20366,
+  "seller": {
+   "displayName": "Evans Halshaw Ford Motherwell",
+   "locality": "Motherwell"
+  },
+  "vehicleType": "car",
+  "salesTagLine": "",
+  "links": {
+   "self": "/cars-for-sale/80395626/",
+   "contact": "/cars-for-sale/80395626/contact/",
+   "finance": "/cars-for-sale/80395626/finance-enquiry/"
+  },
+  "images": {
+   "imageCount": 21,
+   "images": [
+    {
+     "medium": "https://cdn.images.autoexposure.co.uk/AETA52852/AETV82751768_1e.jpg",
+     "thumbnail": "https://cdn.images.autoexposure.co.uk/AETA52852/AETV82751768_1f.jpg"
+    },
+    {
+     "medium": "https://cdn.images.autoexposure.co.uk/AETA52852/AETV82751768_2e.jpg",
+     "thumbnail": "https://cdn.images.autoexposure.co.uk/AETA52852/AETV82751768_2f.jpg"
+    },
+    {
+     "medium": "https://cdn.images.autoexposure.co.uk/AETA52852/AETV82751768_3e.jpg",
+     "thumbnail": "https://cdn.images.autoexposure.co.uk/AETA52852/AETV82751768_3f.jpg"
+    },
+    {
+     "medium": "https://cdn.images.autoexposure.co.uk/AETA52852/AETV82751768_4e.jpg",
+     "thumbnail": "https://cdn.images.autoexposure.co.uk/AETA52852/AETV82751768_4f.jpg"
+    }
+   ]
+  }
+ }
+]

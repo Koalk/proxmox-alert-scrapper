@@ -19,9 +19,10 @@ email:
   recipient_name: "Enrico"
   welcome: true                 # one-off welcome block on the FIRST email; set false afterwards
 
-# Only these sources run. CarGurus and Motors are still electric-only in code,
-# so keep them out of a petrol search.
-sources: [autotrader]
+# Only these sources run. CarGurus and Motors are still electric-only in code
+# (and Motors is dead — "Motors is now Cazoo"), so keep them out of a petrol
+# search. Cazoo is petrol/hybrid-aware.
+sources: [autotrader, cazoo]
 
 # --- Search Defaults ---
 defaults:

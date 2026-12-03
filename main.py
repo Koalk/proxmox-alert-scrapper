@@ -7,6 +7,7 @@ RUN FLOW:
     → AutoTraderScraper.scrape_all()   (on_search_done=_save_partial)
     → MotorsScraper.scrape_all()       (results saved via _save_partial too)
     → CarGurusScraper.scrape_all()     (results saved via _save_partial too)
+    → CazooScraper.scrape_all()        (results saved via _save_partial too)
     → dedup_across_sources()           AT wins; dedup key=(year, price, mileage)
     → db.get_unsent_listings()         new + price-changed rows where email_sent=0
     → send_email()                     marks rows sent + strips raw data
@@ -27,6 +28,8 @@ CLI:
   --force-email   send even if nothing new
   --test-email    send immediately, no scraping
   --skip-motors   skip Motors.co.uk
+  --skip-cargurus skip CarGurus
+  --skip-cazoo    skip Cazoo
   --reset-db      wipe the entire DB and exit (all history lost, next run is fresh)
   --mark-unsent   reset email_sent=0 on all rows so they re-appear in next email
   --send-reviewed-email [URL|PATH]
@@ -51,6 +54,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from scraper.autotrader import AutoTraderScraper
 from scraper.motors     import MotorsScraper
 from scraper.cargurus   import CarGurusScraper
+from scraper.cazoo      import CazooScraper
 from scraper.database   import ListingDatabase
 from scraper.emailer    import send_email
 
@@ -199,6 +203,8 @@ async def main():
         help="Skip Motors.co.uk scraper")
     parser.add_argument("--skip-cargurus", action="store_true",
         help="Skip CarGurus scraper")
+    parser.add_argument("--skip-cazoo", action="store_true",
+        help="Skip Cazoo scraper")
     parser.add_argument("--reset-db", action="store_true",
         help="Wipe the entire database and exit — all history lost, next run starts fresh")
     parser.add_argument("--mark-unsent", action="store_true",
@@ -406,7 +412,8 @@ async def main():
 
     # Optional `sources:` config list gates the secondary scrapers (CarGurus and
     # Motors are still hardcoded to electric, so a petrol search lists only
-    # autotrader). Absent key = all sources, as before.
+    # autotrader + cazoo). Absent key = autotrader/motors/cargurus, as before;
+    # Cazoo must be opted in with `sources: [autotrader, cazoo]`.
     sources = {s.lower() for s in config.get("sources", ["autotrader", "motors", "cargurus"])}
 
     # --- Motors.co.uk (optional) ---
@@ -462,6 +469,38 @@ async def main():
             )
         except Exception as exc:
             msg = f"CarGurus scraper crashed: {exc}"
+            logger.error(msg, exc_info=True)
+            run_errors.append(msg)
+
+    # --- Cazoo (optional; opt-in via sources: [..., cazoo]) ---
+    if not args.skip_cazoo and "cazoo" in sources:
+        logger.info("--- Cazoo ---")
+        try:
+            cz_results = await CazooScraper(config).scrape_all(
+                searches_to_run, on_search_done=_save_partial, known_ids=known_ids
+            )
+            all_scraped.extend(cz_results)
+            # dedup against AT listings (AutoTrader wins)
+            unique_cz = [
+                l for l in dedup_across_sources(at_results + cz_results)
+                if l.source == "cazoo"
+            ]
+            # Cazoo was already saved to DB via _save_partial callbacks, so
+            # explicitly delete any duplicates that were just deduped away.
+            unique_cz_ids = {l.listing_id for l in unique_cz}
+            duped_cz_ids  = [
+                l.listing_id for l in cz_results
+                if l.listing_id not in unique_cz_ids
+            ]
+            if duped_cz_ids:
+                db.delete_listings(duped_cz_ids)
+            logger.info(
+                f"Cazoo total: {len(cz_results)} listings "
+                f"({len(unique_cz)} unique after cross-source dedup, "
+                f"{len(duped_cz_ids)} duplicate(s) removed from DB)"
+            )
+        except Exception as exc:
+            msg = f"Cazoo scraper crashed: {exc}"
             logger.error(msg, exc_info=True)
             run_errors.append(msg)
 
