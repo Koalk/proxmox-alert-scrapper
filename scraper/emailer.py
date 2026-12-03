@@ -16,7 +16,9 @@ KEY GOTCHAS:
   - All CSS is inline — email clients strip <style> blocks.
   - Images embedded as <img src="url"> (hotlinked, not attached) to keep
     message size small.
-  - subject_prefix comes from config.email.subject_prefix.
+  - subject_prefix comes from config.email.subject_prefix; look/copy/language
+    come from config.email.theme (scraper/email_theme.py).
+  - config.email.cc adds Cc recipients (header + SMTP envelope).
   - If run_errors is non-empty a red error banner is prepended to the email.
 """
 
@@ -26,10 +28,15 @@ import smtplib
 import ssl
 from datetime import datetime
 from email.mime.application import MIMEApplication
+from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from pathlib import Path
 from typing import Optional
+
+from scraper.email_theme import (
+    ASSETS_DIR, PLAIN, build_subject, italian_date, pick_intro, pick_theme,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -38,95 +45,73 @@ logger = logging.getLogger(__name__)
 # Keys are matched against listing search_name (case-insensitive substring).
 # ---------------------------------------------------------------------------
 _CANDIDATE_INFO: dict[str, dict] = {
-    "Skoda Enyaq iV 80": {
-        "status": "ACTIVE",
-        "blurb": "Primary pick. Biggest boot of the mid-size SUV set (585L), flat floor with rubber mat, strong Scottish supply.",
-        "gotcha": "Two HV battery recalls (93Q3 and 94R6) — confirm both closed at VIN level before buying, and check software is ME3.1 or later.",
-    },
-    "Tesla Model Y": {
-        "status": "ACTIVE",
-        "blurb": "The only car on this list that actually beats the Touran's boot (854L + 117L frunk). Supercharger network is a genuine advantage for Scotland.",
-        "gotcha": "The tailgate opening is saloon-shaped rather than a proper estate mouth — measure it against your dog crate before committing.",
-    },
-    "Hyundai Ioniq 5": {
-        "status": "ACTIVE",
-        "blurb": "Big battery only (77.4kWh). Good boot (527L) plus a useful 57L frunk for cables, and the sliding rear bench can reshape around a crate.",
-        "gotcha": "ICCU failure is a known issue across the Hyundai/Kia platform — confirm recall campaign 272 is closed at VIN level.",
-    },
-    "VW ID.4": {
-        "status": "ACTIVE",
-        "blurb": "Direct Enyaq cousin, 543L boot, strong supply.",
-        "gotcha": "Heat pump was a cost option and many used cars don't have it — check per listing, it matters for Scottish winters. Also confirm software recall 919A closed.",
-    },
-    "BMW iX3": {
-        "status": "ACTIVE",
-        "blurb": "Premium option, 510L boot with a low load lip and power tailgate — arguably the easiest of the set to load dogs into. Fewer recall headaches than the others.",
-        "gotcha": "Real-world range is only around 200–220 miles as it's a converted combustion platform. Make sure you're looking at the G08 generation (2021–2024), not the all-new Neue Klasse iX3 (late 2025+), which is a completely different £58k car.",
-    },
-    "Kia Niro EV": {
-        "status": "ACTIVE",
-        "blurb": "Second-gen (2022+) only. Square load bay, flat floor, 475L + 20L frunk, well-regarded by dog owners. Good value.",
-        "gotcha": "Heat pump was optional on early 2022 cars — verify per spec.",
-    },
-    "Kia EV6": {
-        "status": "ACTIVE",
-        "blurb": "Sporty and capable, but ranked last for dog-loading on this list — the tailgate opening is narrow, the load lip is high, and the boot shape is more saloon than SUV.",
-        "gotcha": "Same ICCU recall risk as the Ioniq 5 (campaigns SC327 and SA533A). Worth having on the list but view it last.",
-    },
-    "Renault Scenic": {
-        "status": "ACTIVE",
-        "blurb": "European Car of the Year 2024, 545L boot, heat pump standard, real-world range around 280 miles. Genuinely good car.",
-        "gotcha": "New enough that there's no long reliability track record yet — keep mileage tight (under 25k) to reduce risk on an unproven used example.",
-    },
-    "MG5": {
-        "status": "ACTIVE",
-        "blurb": "The only electric estate on the UK used market, and the best boot shape of the lot for dogs (proper estate mouth, low lip, 464–578L seats up). Very affordable.",
-        "gotcha": "MG finished bottom of the WhatCar 2025 reliability survey, so factor in the possibility of higher running costs.",
-    },
-    "Kia EV3": {
+    # NB: matched by substring, first hit wins — longer names must come first
+    # ("Yaris Cross" before "Yaris").
+    "Toyota Yaris Cross": {
         "status": "WATCH",
-        "blurb": "Sensible smaller SUV, but the Long Range (81.4kWh) is sitting at £26–28k today. Alert is set to £23k so it'll fire when the first examples drop into budget, likely late 2026.",
-        "gotcha": None,
+        "blurb": "Stessa meccanica ibrida della Yaris, con più spazio e posizione di guida alta. In UK esiste solo ibrida.",
+        "gotcha": "Usata costa di norma più di £10.000: la teniamo d'occhio per i primi esemplari che scendono sotto budget.",
     },
-    "BYD Sealion 7": {
-        "status": "WATCH",
-        "blurb": "520L boot plus 58L frunk, good value on paper. UK has no Chinese EV tariffs (unlike the EU's 17% on BYD), so used prices are falling faster here. Floor is around £31k today — realistically £23k by late 2027.",
-        "gotcha": "BYD ranked 30th out of 31 brands in Driver Power 2025, so reliability is a real question mark. The 6-year/8-year warranty does a lot of work.",
+    "Toyota Yaris": {
+        "status": "ACTIVE",
+        "blurb": "Il riferimento per affidabilità, con assicurazione e ricambi economici. Dal 2020 (4ª generazione) è quasi sempre full hybrid, e consuma pochissimo; la 1.5 benzina della 3ª generazione (2018-2020) è semplice e collaudata.",
+        "gotcha": "Controlla che i tagliandi siano stati fatti in rete ufficiale: la garanzia estesa Toyota Relax si rinnova solo così.",
     },
-    "Citroen e-C3 Aircross": {
-        "status": "WATCH",
-        "blurb": "Launched late 2024, barely any used stock nationally. The 7-seat version is interesting as a Touran-ish replacement.",
-        "gotcha": "5-seat boot is only 460L and the third-row version drops to 330L behind it, so it's not actually that practical with all seats in use.",
+    "Honda Jazz": {
+        "status": "ACTIVE",
+        "blurb": "La 1.3 i-VTEC benzina (GK, 2015-2020) è semplice, affidabile e molto spaziosa per la categoria grazie ai sedili Magic Seat. Dal 2020 (GR) esiste solo l'ibrida e:HEV.",
+        "gotcha": "Disponibile con manuale o CVT automatico; la GR sotto £10.000 è rara.",
     },
-    "Citroen e-Berlingo": {
-        "status": "WATCH",
-        "blurb": "Probably the closest functional Touran replacement that exists today: sliding rear doors, 775L+ boot, available as a 7-seater.",
-        "gotcha": "The battery is only 50kWh, giving around 120 real-world miles — a dealbreaker for anything beyond Edinburgh city use. On watch in case a bigger-battery facelift arrives (rumoured for 2026–27).",
+    "Honda HR-V": {
+        "status": "ACTIVE",
+        "blurb": "La 1.5 i-VTEC benzina (2015-2021) è un crossover compatto con Magic Seat, tra i più affidabili della sua fascia. Dal 2022 è solo ibrida e di solito sopra budget.",
+        "gotcha": "Se è con CVT automatico, chiedi se l'olio del cambio è stato sostituito come da programma.",
     },
-    "Kia EV5": {
-        "status": "WATCH",
-        "blurb": "566L boot plus 44L frunk, genuinely practical. Floor is around £36k today. On watch to catch the first examples when they eventually drop to £23k, probably 2027–28.",
-        "gotcha": None,
+    "Skoda Fabia": {
+        "status": "ACTIVE",
+        "blurb": "Meccanica semplice del gruppo VW (1.0 MPI/TSI), ricambi ovunque ed economici, ottimo spazio per la classe.",
+        "gotcha": "Se automatica, il DSG a 7 marce a secco è la parte più da guardare con diffidenza con un budget stretto: meglio il manuale.",
     },
-    "Skoda Epiq": {
+    "Skoda Kamiq": {
         "status": "WATCH",
-        "blurb": "Not on UK sale yet (deliveries expected Q1 2027). Revisit 2028–29 for used examples.",
-        "gotcha": None,
+        "blurb": "SUV compatto su base Fabia/Scala (dal 2019), di solito con l'1.0 TSI. Spazioso e ben fatto.",
+        "gotcha": "Sotto £10.000 si trovano solo gli esemplari più vecchi o chilometrati. Stessa cautela sul DSG.",
     },
-    "Kia PV5": {
+    "Seat Ibiza": {
+        "status": "ACTIVE",
+        "blurb": "Ibiza MK5 (dal 2017): stessa piattaforma della Fabia, assicurazione economica e guida piacevole.",
+        "gotcha": "Come la Fabia: meglio il manuale del DSG, e controlla il libretto tagliandi dell'1.0 TSI.",
+    },
+    "Seat Arona": {
+        "status": "ACTIVE",
+        "blurb": "Un'Ibiza rialzata (dal 2017): più spazio e seduta alta, stessa meccanica.",
+        "gotcha": "Costa un po' più dell'Ibiza equivalente: confronta le due prima di decidere.",
+    },
+    "Peugeot 2008": {
         "status": "WATCH",
-        "blurb": "The true spiritual Touran successor: sliding doors, flat floor, 1,320L boot, even has a dedicated Dog Mode. First UK deliveries early 2026 at £30k+. Budget-realistic around 2028.",
-        "gotcha": None,
+        "blurb": "Alternativa valida dal 2019 con l'1.2 PureTech, ma meno in alto per affidabilità rispetto alle giapponesi.",
+        "gotcha": "Il PureTech ha la cinghia di distribuzione “a bagno d'olio”: chiedi la prova dei controlli/sostituzioni previsti e lo stato dell'olio motore.",
+    },
+    "Dacia Sandero": {
+        "status": "ACTIVE",
+        "blurb": "La più economica da comprare e da mantenere, con meccanica semplice e ricambi a poco prezzo.",
+        "gotcha": "Finiture e insonorizzazione sono basilari: prova un viaggio lungo prima di scegliere.",
+    },
+    "Dacia Duster": {
+        "status": "ACTIVE",
+        "blurb": "SUV economico e robusto, comodo per le uscite fuori Edimburgo.",
+        "gotcha": "Verifica motore e tagliandi: le 4x4 consumano di più delle 2WD.",
     },
 }
 
 
-def _candidate_info_block(search_name: str) -> str:
+def _candidate_info_block(search_name: str, theme: dict | None = None) -> str:
     """Return a collapsible <details> block with candidate notes for this model.
 
     Matches by checking if any key from _CANDIDATE_INFO appears as a
     case-insensitive substring of search_name.  Returns "" if no match.
     """
+    theme = theme or PLAIN
     search_lower = search_name.lower()
     info = None
     for key, val in _CANDIDATE_INFO.items():
@@ -142,7 +127,7 @@ def _candidate_info_block(search_name: str) -> str:
 
     gotcha_html = (
         f'<p style="margin:6px 0 0;font-size:12px;color:#7b3f00;">'
-        f'<strong>⚠️ Gotcha:</strong> {info["gotcha"]}</p>'
+        f'<strong>⚠️ {theme["gotcha"]}:</strong> {info["gotcha"]}</p>'
     ) if info.get("gotcha") else ""
 
     return f"""
@@ -150,7 +135,7 @@ def _candidate_info_block(search_name: str) -> str:
       <summary style="cursor:pointer;font-size:12px;color:#555;
                       padding:4px 0;list-style:none;-webkit-appearance:none;">
         <span style="text-decoration:underline;text-decoration-style:dotted;">
-          📋 About this model
+          {theme["about"]}
         </span>
         &nbsp;<span style="background:{status_bg};border:1px solid {status_border};
           color:{status_color};border-radius:8px;padding:1px 7px;
@@ -166,11 +151,14 @@ def _candidate_info_block(search_name: str) -> str:
     """
 
 
-def _car_card(listing: dict, badge: str = "", ai_review: dict | None = None) -> str:
+def _car_card(listing: dict, badge: str = "", ai_review: dict | None = None,
+              theme: dict | None = None) -> str:
     """Render one car listing as an HTML card.
 
     ai_review: optional dict with keys 'action' ('approved'|'flagged') and 'reason' (str).
+    theme: optional email theme (see scraper/email_theme.py); default = plain.
     """
+    theme = theme or PLAIN
     images_html = ""
     for img_url in (listing.get("image_urls") or [])[:3]:
         images_html += (
@@ -183,11 +171,11 @@ def _car_card(listing: dict, badge: str = "", ai_review: dict | None = None) -> 
         f"£{listing['price']:,}" if listing.get("price") else "POA"
     )
     mileage_str = (
-        f"{listing['mileage']:,} miles" if listing.get("mileage") else "—"
+        theme["miles"].format(m=f"{listing['mileage']:,}") if listing.get("mileage") else "—"
     )
     year_str = str(listing.get("year") or "—")
     dist_str = (
-        f"{listing['distance_miles']} miles away"
+        theme["miles_away"].format(d=listing["distance_miles"])
         if listing.get("distance_miles")
         else listing.get("location", "")
     )
@@ -204,8 +192,9 @@ def _car_card(listing: dict, badge: str = "", ai_review: dict | None = None) -> 
 
     badge_html = ""
     if badge:
-        color = "#d4edda" if "New" in badge else "#fff3cd"
-        border = "#28a745" if "New" in badge else "#ffc107"
+        is_new_badge = badge == theme["badge_new"]
+        color = "#d4edda" if is_new_badge else "#fff3cd"
+        border = "#28a745" if is_new_badge else "#ffc107"
         badge_html = (
             f'<span style="background:{color};border:1px solid {border};'
             f'color:#333;border-radius:10px;padding:2px 10px;'
@@ -250,7 +239,7 @@ def _car_card(listing: dict, badge: str = "", ai_review: dict | None = None) -> 
         </span>
       </div>
       <h3 style="margin:0 0 4px;font-size:16px;">
-        <a href="{listing['url']}" style="color:#1a4fa3;text-decoration:none;">
+        <a href="{listing['url']}" style="color:{theme['link']};text-decoration:none;">
           {listing.get('title','')}
         </a>
       </h3>
@@ -261,16 +250,16 @@ def _car_card(listing: dict, badge: str = "", ai_review: dict | None = None) -> 
         </span>
       </div>
       {f'<div style="color:#555;font-size:13px;margin:4px 0;">{spec}</div>' if spec else ''}
-      {f'<div style="color:#777;font-size:12px;margin:4px 0;">Seller: {seller_str}</div>' if seller_str else ''}
+      {f'<div style="color:#777;font-size:12px;margin:4px 0;">{theme["seller"]}: {seller_str}</div>' if seller_str else ''}
       <div style="margin:8px 0;">{images_html}</div>
       <div style="margin-top:8px;">{flags_html}</div>
       {ai_badge_html}
-      {_candidate_info_block(listing.get('search_name', ''))}
+      {_candidate_info_block(listing.get('search_name', ''), theme)}
       <div style="margin-top:10px;">
         <a href="{listing['url']}"
-           style="background:#1a4fa3;color:white;padding:8px 18px;
-                  border-radius:6px;text-decoration:none;font-size:13px;">
-          View on {source_label} →
+           style="background:{theme['accent']};color:{theme['accent_fg']};padding:8px 18px;
+                  border-radius:6px;text-decoration:none;font-size:13px;font-weight:bold;">
+          {theme["btn"].format(source=source_label)}
         </a>
       </div>
     </div>
@@ -303,15 +292,15 @@ def _update_banner(update_info: dict) -> str:
     """
 
 
-def _error_banner(errors: list[str]) -> str:
+def _error_banner(errors: list[str], theme: dict | None = None) -> str:
+    theme = theme or PLAIN
     items = "".join(f"<li style='margin:4px 0;'>{e}</li>" for e in errors)
     return f"""
     <div style="background:#fff0f0;border:1px solid #f5c6cb;border-radius:8px;
                 padding:14px 18px;margin:20px 0;">
-      <strong style="color:#c0392b;">⚠️ Run completed with errors</strong>
+      <strong style="color:#c0392b;">{theme["error_title"]}</strong>
       <p style="margin:6px 0 4px;color:#555;font-size:13px;">
-        The scraper encountered the following problems during this run.
-        Partial results may be incomplete.
+        {theme["error_body"]}
       </p>
       <ul style="margin:4px 0;padding-left:18px;color:#555;font-size:13px;">
         {items}
@@ -352,14 +341,23 @@ def build_html_email(
     run_errors: list[str] | None = None,
     max_email_listings: int = 20,
     annotations: dict | None = None,
+    theme: dict | None = None,
+    recipient_name: str = "",
+    welcome: bool = False,
+    banner_cid: str | None = None,
 ) -> str:
     """Build the full HTML email body.
+
+    theme: look/copy/language (scraper/email_theme.py); None = plain English.
+    recipient_name / welcome: used by the Italian themes' intro + welcome block.
+    banner_cid: Content-ID of the inline banner image, if one is attached.
 
     annotations: optional dict keyed by listing_id → {action, reason}.
     A special '_verdict' key may hold the AI's overall verdict string.
     Listings with action=='flagged' are sorted to the bottom of the email.
     """
 
+    theme = theme or PLAIN
     # Combine new and price-changed, sort by price ascending (None/POA last)
     ann = annotations or {}
 
@@ -393,28 +391,32 @@ def build_html_email(
     total_omitted = len(priority_listings) - len(to_show)
 
     def _badge(l):
-        return "🆕 New" if l.get("is_new") else "💲 Price Changed"
+        return theme["badge_new"] if l.get("is_new") else theme["badge_changed"]
 
+    h2_style = (
+        f"font-family:{theme['heading_font']};color:{theme['heading']};"
+        f"border-bottom:2px solid {theme['heading_border']};padding-bottom:6px;"
+    )
     listings_section = ""
     if to_show:
-        cards = "".join(_car_card(l, _badge(l), ai_review=_ai(l)) for l in to_show)
+        cards = "".join(_car_card(l, _badge(l), ai_review=_ai(l), theme=theme) for l in to_show)
         flagged_note = (
             f'<p style="color:#856404;font-size:12px;margin-top:8px;">'
-            f'⚠️ {len(flagged_listings)} listing(s) flagged by AI and hidden from this view.</p>'
+            + theme["flagged_note"].format(f=len(flagged_listings)) + '</p>'
         ) if flagged_listings else ""
         listings_section = f"""
-        <h2 style="color:#155724;border-bottom:2px solid #28a745;padding-bottom:6px;">
-          Listings ({len(approved_listings)} ✅ approved · {len(unreviewed_listings)} unreviewed · {len(flagged_listings)} 🚩 hidden)
+        <h2 style="{h2_style}">
+          {theme["listings_title"]} {theme["listings_counts"].format(a=len(approved_listings), u=len(unreviewed_listings), f=len(flagged_listings))}
         </h2>
         {flagged_note}
         {cards}
         """
     else:
-        listings_section = """
-        <h2 style="color:#155724;border-bottom:2px solid #28a745;padding-bottom:6px;">
-          Listings
+        listings_section = f"""
+        <h2 style="{h2_style}">
+          {theme["listings_title"]}
         </h2>
-        <p style="color:#666;">No new listings since last run.</p>
+        <p style="color:#666;">{theme["no_new"]}</p>
         """
 
     overflow_note = ""
@@ -422,10 +424,7 @@ def build_html_email(
         overflow_note = f"""
     <div style="background:#f0f4ff;border:1px solid #c5d0f5;border-radius:8px;
                 padding:12px 18px;margin:16px 0;font-size:13px;color:#555;">
-      ℹ️ <strong>{total_omitted} more listing(s)</strong> not shown here to keep
-      the email readable. The full list is attached as
-      <code>latest_results.json</code> — pass it to an AI assistant to find
-      hidden gems.
+      {theme["overflow"].format(n=total_omitted)}
     </div>
     """
 
@@ -447,40 +446,97 @@ def build_html_email(
         </tr>
         """
 
+    name = recipient_name or "amico"
+    stat_line = theme["stat_line"].format(
+        date=run_date, n_new=len(new_listings), n_chg=len(updated_listings),
+        total=stats.get("total_in_db", 0),
+    )
+
+    # --- Header: banner image (themed) + coloured bar with the stats line ---
+    banner_html = ""
+    if banner_cid and theme.get("banner"):
+        banner_html = (
+            f'<img src="cid:{banner_cid}" alt="{theme["alt"]}" width="720" '
+            f'style="display:block;width:100%;max-width:720px;height:auto;'
+            f'border-radius:10px 10px 0 0;border:0;">'
+        )
+    header_radius = "0 0 10px 10px" if banner_html else "10px"
+    title_html = (
+        "" if banner_html else
+        f'<h1 style="margin:0;font-size:22px;font-family:{theme["heading_font"]};">'
+        f'{theme["title"]}</h1>'
+    )
+    header_html = f"""
+      {banner_html}
+      <div style="background:{theme['header_bg']};color:{theme['header_fg']};padding:{'14px 20px' if banner_html else '20px'};
+                  border-radius:{header_radius};margin-bottom:24px;">
+        {title_html}
+        <p style="margin:{'0' if banner_html else '6px 0 0'};opacity:0.9;font-size:14px;">
+          {stat_line}
+        </p>
+      </div>
+    """
+
+    # --- Intro + one-off welcome (themed only) ---
+    intro_text = pick_intro(theme).format(nome=name) if theme.get("intros") else ""
+    intro_html = ""
+    if intro_text:
+        intro_html = f"""
+      <div style="background:{theme['intro_bg']};color:{theme['intro_fg']};
+                  border-left:5px solid {theme['accent']};border-radius:6px;
+                  padding:14px 18px;margin:0 0 20px;font-size:15px;line-height:1.5;">
+        {intro_text}
+      </div>
+        """
+    welcome_html = ""
+    if welcome and theme.get("welcome"):
+        welcome_html = f"""
+      <div style="background:#fffbea;border:2px dashed {theme['accent']};border-radius:10px;
+                  padding:14px 18px;margin:0 0 20px;font-size:14px;line-height:1.5;color:#333;">
+        {theme["welcome"].format(nome=name)}
+      </div>
+        """
+
+    summary_heading = (
+        f'<h2 style="{h2_style}font-size:18px;">{theme["summary_title"]}</h2>'
+        if theme.get("summary_title") else ""
+    )
+    c_search, c_found, c_cheap = theme["summary_cols"]
+    head_font = (
+        f"<link href=\"{theme['font_link']}\" rel=\"stylesheet\">" if theme.get("font_link") else ""
+    )
+
     return f"""
     <!DOCTYPE html>
     <html>
     <head>
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
+      {head_font}
     </head>
-    <body style="font-family:Arial,sans-serif;max-width:760px;
+    <body style="margin:0;padding:0;background:{theme['page_bg']};">
+    <div style="font-family:{theme['body_font']};max-width:760px;
                  margin:0 auto;padding:20px;color:#333;">
 
-      <div style="background:#1a4fa3;color:white;padding:20px;
-                  border-radius:10px;margin-bottom:24px;">
-        <h1 style="margin:0;font-size:22px;">🚗 EV Car Alert Digest</h1>
-        <p style="margin:6px 0 0;opacity:0.85;font-size:14px;">
-          {run_date} &bull;
-          {len(new_listings)} new, {len(updated_listings)} price changes &bull;
-          {stats.get('total_in_db',0)} total in database
-        </p>
-      </div>
+      {header_html}
+      {welcome_html}
+      {intro_html}
 
       <!-- Summary Table -->
+      {summary_heading}
       <table style="width:100%;border-collapse:collapse;
                     margin-bottom:24px;font-size:14px;">
         <thead>
           <tr style="background:#f0f4ff;">
-            <th style="padding:8px 10px;text-align:left;">Search</th>
-            <th style="padding:8px 10px;text-align:center;">Found</th>
-            <th style="padding:8px 10px;text-align:right;">Cheapest</th>
+            <th style="padding:8px 10px;text-align:left;">{c_search}</th>
+            <th style="padding:8px 10px;text-align:center;">{c_found}</th>
+            <th style="padding:8px 10px;text-align:right;">{c_cheap}</th>
           </tr>
         </thead>
         <tbody>{summary_rows}</tbody>
       </table>
 
-      {_error_banner(run_errors) if run_errors else ""}
+      {_error_banner(run_errors, theme) if run_errors else ""}
       {_ai_summary_banner(ann) if ann and any(k != '_verdict' for k in ann) else ""}
       {listings_section}
       {overflow_note}
@@ -488,17 +544,25 @@ def build_html_email(
       {_update_banner(update_info) if update_info else ""}
 
       <hr style="margin:30px 0;border:none;border-top:1px solid #eee;">
-      <p style="color:#aaa;font-size:11px;text-align:center;">
-        Generated by ev-scraper on your Proxmox server &bull;
-        Data from AutoTrader UK &amp; Motors.co.uk &bull;
-        Always verify listings independently before travelling
+      <p style="color:#999;font-size:11px;text-align:center;">
+        {theme["footer"]}
       </p>
+    </div>
     </body>
     </html>
     """
 
 
-def send_email(
+def _addr_list(value) -> list[str]:
+    """Accept 'a@x, b@y' or ['a@x', 'b@y'] (or None) → ['a@x', 'b@y']."""
+    if not value:
+        return []
+    if isinstance(value, str):
+        value = value.replace(";", ",").split(",")
+    return [v.strip() for v in value if v and v.strip()]
+
+
+def build_message(
     config: dict,
     new_listings: list,
     updated_listings: list,
@@ -510,17 +574,30 @@ def send_email(
     max_email_listings: int = 20,
     json_path: str | None = None,
     annotations: dict | None = None,
-) -> bool:
-    """Send the digest email. Returns True on success."""
+    now: datetime | None = None,
+) -> tuple[MIMEMultipart, list[str]]:
+    """Build the MIME message; returns (message, all SMTP recipients to + cc)."""
     email_cfg = config.get("email", {})
-    subject_prefix = email_cfg.get("subject_prefix", "🚗 EV Alert")
-    run_date = datetime.now().strftime("%A %d %B %Y, %H:%M")
-
-    error_tag = " ⚠️ errors" if run_errors else ""
-    subject = subject_override or (
-        f"{subject_prefix}: {len(new_listings)} new listing"
-        f"{'s' if len(new_listings) != 1 else ''}{error_tag} — {run_date}"
+    now = now or datetime.now()
+    theme = pick_theme(email_cfg, now)
+    subject_prefix = email_cfg.get("subject_prefix", "🚗 Car Alert")
+    run_date = (
+        italian_date(now) if theme.get("lang") == "it"
+        else now.strftime("%A %d %B %Y, %H:%M")
     )
+
+    subject = subject_override or build_subject(
+        theme, subject_prefix, len(new_listings), len(updated_listings),
+        bool(run_errors), run_date,
+    )
+
+    banner_path = ASSETS_DIR / theme["banner"] if theme.get("banner") else None
+    banner_bytes = None
+    if banner_path is not None:
+        try:
+            banner_bytes = banner_path.read_bytes()
+        except OSError as exc:
+            logger.warning(f"Banner image unavailable (non-fatal): {exc}")
 
     html_body = build_html_email(
         new_listings, updated_listings, all_listings, stats, run_date,
@@ -528,18 +605,36 @@ def send_email(
         run_errors=run_errors,
         max_email_listings=max_email_listings,
         annotations=annotations,
+        theme=theme,
+        recipient_name=email_cfg.get("recipient_name", ""),
+        welcome=bool(email_cfg.get("welcome")),
+        banner_cid="banner" if banner_bytes else None,
     )
 
-    # Use 'mixed' to support both HTML body and file attachment
+    to_addrs = _addr_list(email_cfg.get("to"))
+    cc_addrs = _addr_list(email_cfg.get("cc"))
+
+    # 'mixed' = body (+ inline banner) and the JSON attachment
     msg = MIMEMultipart("mixed")
     msg["Subject"] = subject
     msg["From"] = email_cfg.get("smtp_user", "")
-    msg["To"] = email_cfg.get("to", "")
+    msg["To"] = ", ".join(to_addrs)
+    if cc_addrs:
+        msg["Cc"] = ", ".join(cc_addrs)
 
     # HTML body goes inside a nested alternative part
     body_part = MIMEMultipart("alternative")
     body_part.attach(MIMEText(html_body, "html"))
-    msg.attach(body_part)
+    if banner_bytes:
+        related = MIMEMultipart("related")
+        related.attach(body_part)
+        image = MIMEImage(banner_bytes, _subtype="png")
+        image.add_header("Content-ID", "<banner>")
+        image.add_header("Content-Disposition", "inline", filename=banner_path.name)
+        related.attach(image)
+        msg.attach(related)
+    else:
+        msg.attach(body_part)
 
     # Attach JSON export if it exists
     if json_path and Path(json_path).exists():
@@ -555,6 +650,30 @@ def send_email(
         except Exception as exc:
             logger.warning(f"Could not attach JSON file (non-fatal): {exc}")
 
+    return msg, to_addrs + cc_addrs
+
+
+def send_email(
+    config: dict,
+    new_listings: list,
+    updated_listings: list,
+    all_listings: list,
+    stats: dict,
+    subject_override: str = "",
+    update_info: dict | None = None,
+    run_errors: list[str] | None = None,
+    max_email_listings: int = 20,
+    json_path: str | None = None,
+    annotations: dict | None = None,
+) -> bool:
+    """Send the digest email (to + optional cc). Returns True on success."""
+    email_cfg = config.get("email", {})
+    msg, recipients = build_message(
+        config, new_listings, updated_listings, all_listings, stats,
+        subject_override=subject_override, update_info=update_info,
+        run_errors=run_errors, max_email_listings=max_email_listings,
+        json_path=json_path, annotations=annotations,
+    )
     try:
         context = ssl.create_default_context()
         with smtplib.SMTP(
@@ -565,10 +684,10 @@ def send_email(
             server.login(email_cfg["smtp_user"], email_cfg["smtp_password"])
             server.sendmail(
                 email_cfg["smtp_user"],
-                email_cfg["to"],
+                recipients,
                 msg.as_string()
             )
-        logger.info(f"Email sent to {email_cfg['to']}")
+        logger.info(f"Email sent to {', '.join(recipients)}")
         return True
     except Exception as e:
         logger.error(f"Failed to send email: {e}")

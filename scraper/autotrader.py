@@ -185,9 +185,12 @@ def _jitter(base: float, factor: float = 0.3) -> float:
 
 
 def build_autotrader_url(cfg: dict, page_num: int = 1) -> str:
+    # fuel_type may be a single string or a list (AutoTrader accepts the
+    # fuel-type param repeated, e.g. Petrol + Petrol Hybrid).
+    fuel = cfg.get("fuel_type", "Electric")
     params = {
         "sort": "price-asc",
-        "fuel-type": cfg.get("fuel_type", "Electric"),
+        "fuel-type": list(fuel) if isinstance(fuel, (list, tuple)) else fuel,
         "make": cfg.get("make", ""),
         "model": cfg.get("model", ""),
         "postcode": cfg.get("postcode", "EH1 1YZ"),
@@ -197,7 +200,7 @@ def build_autotrader_url(cfg: dict, page_num: int = 1) -> str:
         "maximum-mileage": cfg.get("mileage_max", 120000),
         "page": page_num,
     }
-    return "https://www.autotrader.co.uk/car-search?" + urlencode(params)
+    return "https://www.autotrader.co.uk/car-search?" + urlencode(params, doseq=True)
 
 
 class AutoTraderScraper:
@@ -810,7 +813,7 @@ class AutoTraderScraper:
             if mileage < 25000:
                 flags.append("✅ Low mileage")
             elif mileage > 85000:
-                flags.append(f"🔴 Very high mileage — battery check essential ({mileage:,}mi)")
+                flags.append(f"🔴 Very high mileage — check service history ({mileage:,}mi)")
             elif mileage > 60000:
                 flags.append(f"⚠️ Higher mileage ({mileage:,}mi)")
             # 25k–60k is normal — no flag needed
@@ -820,7 +823,10 @@ class AutoTraderScraper:
             flags.append("👤 Private seller")
         if "warranty" in page_text:
             flags.append("🛡️ Warranty mentioned")
-        if price and price < 13000:
+        # Threshold is configurable: the EV search wanted 13000, a sub-£10k
+        # petrol search would flag every listing (set flags.very_low_price).
+        low_price = (self.config.get("flags") or {}).get("very_low_price", 13000)
+        if price and price < low_price:
             flags.append("💰 Very low price — verify condition carefully")
         if "double-sided" in page_text or "reversible boot" in page_text:
             flags.append("🐕 Dog-friendly boot liner mentioned")

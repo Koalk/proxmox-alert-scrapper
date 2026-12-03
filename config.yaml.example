@@ -1,175 +1,133 @@
 # ============================================================
-# EV Car Alert Scraper - Configuration
-# Edit this file to customise your searches and notifications
+# Car Alert Scraper — petrol / hybrid commuter search (Edinburgh)
+# config.yaml is gitignored: it holds SMTP credentials. Do NOT commit it.
 # ============================================================
-
-# --- Agent Dashboard ---
-# URL of the MediaCentre agent's FastAPI dashboard.
-# When set, the scraper POSTs its results here after each run so the agent
-# can review listings and annotate the email.
-# Leave blank to disable agent review (scraper sends email directly as before).
-agent_dashboard_url: "http://192.168.194.148:8766"
 
 # --- Email Settings ---
 email:
-  smtp_host: "smtp.gmail.com"        # or smtp.office365.com, your own server, etc.
+  smtp_host: "smtp.gmail.com"
   smtp_port: 587
-  smtp_user: "you@gmail.com"         # sender address
-  smtp_password: "your_app_password" # Gmail: use App Password not account password
-  to: "you@youremail.com"            # where to send the digest
-  subject_prefix: "🚗 EV Alert"
+  smtp_user: "you@gmail.com"
+  smtp_password: "your_app_password"   # Gmail: use an App Password
+  to: "recipient@example.com"
+  cc: "you@gmail.com"                  # debugging copy; string or list, "" = none
+  subject_prefix: "🚗 Car Alert"
+  # Look & language of the email (content is identical in every theme):
+  #   plain = original English | rotate = a different Italian theme each day
+  #   batman | kevin | potter | italia = pin one
+  theme: "rotate"
+  recipient_name: "Enrico"
+  welcome: true                 # one-off welcome block on the FIRST email; set false afterwards
+
+# Only these sources run. CarGurus and Motors are still electric-only in code,
+# so keep them out of a petrol search.
+sources: [autotrader]
 
 # --- Search Defaults ---
-# These apply to every search unless overridden in the individual search block.
 defaults:
-  postcode: "EH1 3HU"      # your postcode for distance calculations
-  radius: 120               # miles
-  fuel_type: "Electric"
-  year_from: 2021
-  mileage_max: 110000
+  postcode: "EH1 3HU"
+  radius: 100                          # miles — price matters far more than distance
+  fuel_type: ["Petrol", "Petrol Hybrid"]   # self-charging hybrids OK; plug-ins/EVs not
+  price_max: 10000                     # hard ceiling
+  year_from: 2015                      # 2015+ = Euro 6 (Edinburgh LEZ needs Euro 4 petrol)
+  mileage_max: 80000
 
-# --- Resource Limits (tune for your Proxmox server) ---
+# Flag thresholds (autotrader.py). A sub-£10k search would flag every listing at the default 13000.
+flags:
+  very_low_price: 3500
+
+# --- Resource Limits ---
 limits:
-  max_concurrent_pages: 3      # AutoTrader listing detail pages scraped simultaneously.
-                               # ~3x faster listing scrape, ~90MB extra RAM per tab.
-                               # Safe: LXC has 8GB host / 4 CPUs with headroom to spare.
-  page_timeout_ms: 30000       # 30s per page load
-  scroll_pause_ms: 1500        # pause between scrolls (be polite to sites)
-  request_delay_ms: 3000       # pause between listings within a search
-  search_delay_ms: 8000        # pause between different searches
-  max_pages_per_search: 2      # fallback depth: if page 1 is all already-known, try page 2
-  max_listings_per_search: 20  # the 20 cheapest matching listings per search (one page only)
-  max_images_per_listing: 3    # images to embed in email per car
-  max_email_listings: 20       # total car cards shown in the email (oldest excess → JSON only)
+  max_concurrent_pages: 2
+  page_timeout_ms: 30000
+  scroll_pause_ms: 1500
+  request_delay_ms: 3000
+  search_delay_ms: 8000
+  max_pages_per_search: 2              # sorted price-asc: pages 1-2 = the cheapest
+  max_listings_per_search: 20
+  max_images_per_listing: 3
+  max_email_listings: 20
 
 # --- Database ---
 database:
-  path: "/opt/ev-scraper/data/listings.db"
+  path: "/app/data/listings.db"
 
 # --- Output ---
 output:
-  json_path: "/opt/ev-scraper/data/latest_results.json"
-  log_path: "/opt/ev-scraper/logs/scraper.log"
+  json_path: "/app/data/latest_results.json"
+  log_path: "/app/logs/scraper.log"
 
-# --- Searches ---
-# Each search hits AutoTrader UK with your criteria.
-# 'keywords' are matched against the title/spec Playwright sees on the page.
-# Set 'enabled: false' to pause a search without deleting it.
-# All autotrader fields are optional — missing ones fall back to 'defaults' above.
+# --- Searches (priority order: reliability + low running costs first) ---
+# Manual preferred, automatic acceptable: gearbox is shown on each card, not filtered.
 searches:
 
-  - name: "Skoda Enyaq iV 80"
+  - name: "Toyota Yaris"
+    # Benchmark reliability, cheap insurance + parts. 2020+ is mostly hybrid.
     enabled: true
-    autotrader:
-      make: "Skoda"
-      model: "Enyaq"
-      price_max: 22000
-      radius: 200         # wider net — thin stock in Scotland
-    # require_keywords left empty — spec_summary extraction is unreliable;
-    # use exclude_keywords only until selector is verified working
-    require_keywords: []
-    # If ANY of these appear, listing is skipped
-    exclude_keywords: ["iV 60", "60kWh", "vRS", "Coupe", "coupé", "Enyaq 60", "55kWh"]
-
-  - name: "Kia EV6"
-    enabled: true
-    autotrader:
-      make: "Kia"
-      model: "EV6"
-      price_max: 22000
-      mileage_max: 70000  # slightly tighter than default — some PCO exposure
-    require_keywords: []
-    exclude_keywords: ["GT"]   # GT is rare and overpriced used
-
-  - name: "Hyundai Ioniq 5"
-    enabled: true
-    autotrader:
-      make: "Hyundai"
-      model: "Ioniq 5"
-      price_max: 20000
-      mileage_max: 40000  # tighter than default — heavy Uber/PCO use in UK
-    require_keywords: ["IONIQ 5"]  # prevents old Ioniq hatchback and unrelated models (Tucson etc)
-    exclude_keywords: []
-
-  - name: "VW ID.4"
-    enabled: true
-    autotrader:
-      make: "Volkswagen"
-      model: "ID.4"
-      price_max: 20000
-      radius: 200
-    # require_keywords dropped — spec_summary unreliable; price filters Pro anyway
-    require_keywords: ["ID.4"]  # prevents ID.3, VW up!, Transporter and other VW EVs leaking in
-    exclude_keywords: ["ID.4 GTX"]  # AWD variant tends to be overpriced
-
-  - name: "Kia EV3"
-    enabled: true
-    autotrader:
-      make: "Kia"
-      model: "EV3"
-      price_max: 30000
-      radius: 200
-      year_from: 2025
-      mileage_max: 20000  # only low-mileage ex-demo/early returns
-    require_keywords: []
-    # Note: 460L boot is smaller than ideal for 2 dogs — watch but don't exclude
-    exclude_keywords: ["Standard Range"]  # want the 81kWh not the 58kWh
-
-  - name: "Kia EV5 (Watch)"
-    enabled: true
-    autotrader:
-      make: "Kia"
-      model: "EV5"
-      price_max: 33000
-      radius: 200
-      year_from: 2025
-      mileage_max: 20000
+    autotrader: {make: "Toyota", model: "Yaris", year_from: 2018, mileage_max: 70000}
     require_keywords: []
     exclude_keywords: []
 
-  - name: "BMW iX3"
+  - name: "Toyota Yaris Cross"
+    # Hybrid-only in the UK; usually above £10k — watching for the first that dips under.
     enabled: true
-    autotrader:
-      make: "BMW"
-      model: "iX3"
-      price_max: 23000
-    require_keywords: ["iX3"]  # prevents BMW i3 (city car) bleeding into results
-    exclude_keywords: []
-
-  - name: "BYD Sealion 7 (Watch)"
-    enabled: true
-    autotrader:
-      make: "BYD"
-      model: "Sealion 7"
-      price_max: 26000
-      radius: 300         # override — wider net for rarer model
-      year_from: 2023
-      mileage_max: 60000
+    autotrader: {make: "Toyota", model: "Yaris Cross", year_from: 2021, mileage_max: 50000}
     require_keywords: []
     exclude_keywords: []
 
-  # --- Future models: these will return nothing until cars appear ---
-  - name: "Skoda Peaq (Future Watch)"
+  - name: "Honda Jazz"
+    # GK (2015-2020) 1.3 petrol; GR (2020+) is hybrid-only.
     enabled: true
-    autotrader:
-      make: "Skoda"
-      model: "Peaq"
-      price_max: 40000
-      radius: 300
-      year_from: 2026
-      mileage_max: 50000
+    autotrader: {make: "Honda", model: "Jazz", year_from: 2015}
     require_keywords: []
     exclude_keywords: []
 
-  - name: "Kia PV5 7-seat (Future Watch)"
+  - name: "Honda HR-V"
+    # 2015-2021 1.5 petrol; 2022+ hybrid-only.
     enabled: true
-    autotrader:
-      make: "Kia"
-      model: "PV5"
-      price_max: 35000
-      radius: 300
-      year_from: 2026
-      mileage_max: 50000
+    autotrader: {make: "Honda", model: "HR-V", year_from: 2015}
     require_keywords: []
     exclude_keywords: []
 
+  - name: "Skoda Fabia"
+    enabled: true
+    autotrader: {make: "Skoda", model: "Fabia", year_from: 2015}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Skoda Kamiq"
+    enabled: true
+    autotrader: {make: "Skoda", model: "Kamiq", year_from: 2019, mileage_max: 60000}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Seat Ibiza"
+    enabled: true
+    autotrader: {make: "SEAT", model: "Ibiza", year_from: 2017, mileage_max: 70000}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Seat Arona"
+    enabled: true
+    autotrader: {make: "SEAT", model: "Arona", year_from: 2017, mileage_max: 70000}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Peugeot 2008"
+    # Lower priority: 2019+ only (revised PureTech). Wet belt — see card notes.
+    enabled: true
+    autotrader: {make: "Peugeot", model: "2008", year_from: 2019, mileage_max: 60000}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Dacia Sandero"
+    enabled: true
+    autotrader: {make: "Dacia", model: "Sandero", year_from: 2017, mileage_max: 70000}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Dacia Duster"
+    enabled: true
+    autotrader: {make: "Dacia", model: "Duster", year_from: 2017}
+    require_keywords: []
+    exclude_keywords: []

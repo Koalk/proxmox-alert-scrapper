@@ -1,10 +1,12 @@
 # EV Scraper — Coding Assistant Context
 # Repo: https://github.com/Koalk/proxmox-alert-scrapper
 
-## ⚠️ DEPRECATED — June 2026
-Car purchased. Proxmox LXC (CT 300, `ev-scraper`, `192.168.194.91`) destroyed.
-All ev-scraper systemd units, watchdog checks, and dashboard endpoints removed from the agent network.
-This file is kept for historical reference.
+## Status — revived December 2026
+The EV hunt ended June 2026 (car bought, Proxmox CT 300 destroyed). The scraper was revived
+for a petrol/hybrid commuter search (Edinburgh, £10k) and now runs in Docker on MEDIACENTRE
+(`docker-compose.yml`, built-in 02:00 scheduler). Email has Italian rotating themes, CC and
+a `sources:` gate (CarGurus/Motors are electric-only in code). The old agent-network
+integration (`agent_dashboard_url`) is unused. Below is the original EV-era description.
 
 ## What this project was
 

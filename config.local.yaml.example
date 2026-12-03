@@ -1,7 +1,6 @@
 # ============================================================
-# EV Car Alert Scraper - LOCAL DEV CONFIG
-# Copy to config.local.yaml and fill in your details.
-# Uses relative paths so it works on Windows/Mac/Linux.
+# Car Alert Scraper — LOCAL DEV CONFIG (copy to config.local.yaml)
+# Relative paths, small limits. config.local.yaml is gitignored: it holds SMTP credentials. Do NOT commit it.
 # ============================================================
 
 # --- Email Settings ---
@@ -9,66 +8,126 @@ email:
   smtp_host: "smtp.gmail.com"
   smtp_port: 587
   smtp_user: "you@gmail.com"
-  smtp_password: "your_app_password"
-  to: "you@gmail.com"
-  subject_prefix: "🚗 EV Alert"
+  smtp_password: "your_app_password"   # Gmail: use an App Password
+  to: "recipient@example.com"
+  cc: "you@gmail.com"                  # debugging copy; string or list, "" = none
+  subject_prefix: "🚗 Car Alert"
+  # Look & language of the email (content is identical in every theme):
+  #   plain = original English | rotate = a different Italian theme each day
+  #   batman | kevin | potter | italia = pin one
+  theme: "rotate"
+  recipient_name: "Enrico"
+  welcome: true                 # one-off welcome block on the FIRST email; set false afterwards
+
+# Only these sources run. CarGurus and Motors are still electric-only in code,
+# so keep them out of a petrol search.
+sources: [autotrader]
 
 # --- Search Defaults ---
 defaults:
-  postcode: "EH1 3HU"    # change to your postcode
-  radius: 120
-  fuel_type: "Electric"
-  year_from: 2021
-  mileage_max: 110000
+  postcode: "EH1 3HU"
+  radius: 100                          # miles — price matters far more than distance
+  fuel_type: ["Petrol", "Petrol Hybrid"]   # self-charging hybrids OK; plug-ins/EVs not
+  price_max: 10000                     # hard ceiling
+  year_from: 2015                      # 2015+ = Euro 6 (Edinburgh LEZ needs Euro 4 petrol)
+  mileage_max: 80000
 
-# --- Resource Limits (dialled back for local runs) ---
+# Flag thresholds (autotrader.py). A sub-£10k search would flag every listing at the default 13000.
+flags:
+  very_low_price: 3500
+
+# --- Resource Limits ---
 limits:
-  max_concurrent_pages: 3      # local machine has plenty of RAM — 3x faster listing scrape
+  max_concurrent_pages: 3
   page_timeout_ms: 30000
   scroll_pause_ms: 1500
-  request_delay_ms: 2000
-  search_delay_ms: 5000
-  max_pages_per_search: 2      # 2 pages is enough to see the cheapest results
-  max_listings_per_search: 5   # keep small when testing — don't hammer the site
+  request_delay_ms: 3000
+  search_delay_ms: 8000
+  max_pages_per_search: 1              # sorted price-asc: pages 1-2 = the cheapest
+  max_listings_per_search: 5
   max_images_per_listing: 3
+  max_email_listings: 20
 
-# --- Database (relative path — created automatically) ---
+# --- Database ---
 database:
-  path: "./data/listings.db"
+  path: "./data/petrol/listings.db"
 
-# --- Output (relative paths) ---
+# --- Output ---
 output:
-  json_path: "./data/latest_results.json"
+  json_path: "./data/petrol/latest_results.json"
   log_path: "./logs/scraper.log"
 
-# --- Searches (one enabled for quick testing, rest disabled) ---
+# --- Searches (priority order: reliability + low running costs first) ---
+# Manual preferred, automatic acceptable: gearbox is shown on each card, not filtered.
 searches:
 
-  - name: "Kia EV6 (test)"
+  - name: "Toyota Yaris"
+    # Benchmark reliability, cheap insurance + parts. 2020+ is mostly hybrid.
     enabled: true
-    autotrader:
-      make: "Kia"
-      model: "EV6"
-      price_max: 25000
+    autotrader: {make: "Toyota", model: "Yaris", year_from: 2018, mileage_max: 70000}
     require_keywords: []
-    exclude_keywords: ["GT"]
+    exclude_keywords: []
 
-  - name: "Skoda Enyaq iV 80"
-    enabled: false
-    autotrader:
-      make: "Skoda"
-      model: "Enyaq"
-      price_max: 22000
-      radius: 200
+  - name: "Toyota Yaris Cross"
+    # Hybrid-only in the UK; usually above £10k — watching for the first that dips under.
+    enabled: true
+    autotrader: {make: "Toyota", model: "Yaris Cross", year_from: 2021, mileage_max: 50000}
     require_keywords: []
-    exclude_keywords: ["iV 60", "60kWh", "vRS", "Coupe", "coupé", "Enyaq 60", "55kWh"]
+    exclude_keywords: []
 
-  - name: "Hyundai Ioniq 5"
-    enabled: false
-    autotrader:
-      make: "Hyundai"
-      model: "Ioniq 5"
-      price_max: 20000
-      mileage_max: 40000
+  - name: "Honda Jazz"
+    # GK (2015-2020) 1.3 petrol; GR (2020+) is hybrid-only.
+    enabled: true
+    autotrader: {make: "Honda", model: "Jazz", year_from: 2015}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Honda HR-V"
+    # 2015-2021 1.5 petrol; 2022+ hybrid-only.
+    enabled: true
+    autotrader: {make: "Honda", model: "HR-V", year_from: 2015}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Skoda Fabia"
+    enabled: true
+    autotrader: {make: "Skoda", model: "Fabia", year_from: 2015}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Skoda Kamiq"
+    enabled: true
+    autotrader: {make: "Skoda", model: "Kamiq", year_from: 2019, mileage_max: 60000}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Seat Ibiza"
+    enabled: true
+    autotrader: {make: "SEAT", model: "Ibiza", year_from: 2017, mileage_max: 70000}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Seat Arona"
+    enabled: true
+    autotrader: {make: "SEAT", model: "Arona", year_from: 2017, mileage_max: 70000}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Peugeot 2008"
+    # Lower priority: 2019+ only (revised PureTech). Wet belt — see card notes.
+    enabled: true
+    autotrader: {make: "Peugeot", model: "2008", year_from: 2019, mileage_max: 60000}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Dacia Sandero"
+    enabled: true
+    autotrader: {make: "Dacia", model: "Sandero", year_from: 2017, mileage_max: 70000}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Dacia Duster"
+    enabled: true
+    autotrader: {make: "Dacia", model: "Duster", year_from: 2017}
     require_keywords: []
     exclude_keywords: []

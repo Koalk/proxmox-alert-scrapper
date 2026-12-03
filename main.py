@@ -267,7 +267,7 @@ async def main():
 
         n_approved = len(review.get("approved", []))
         n_flagged  = len(review.get("flagged", []))
-        subject_prefix = config.get("email", {}).get("subject_prefix", "\U0001f697 EV Alert")
+        subject_prefix = config.get("email", {}).get("subject_prefix", "\U0001f697 Car Alert")
         listing_word   = "listing" if n_approved == 1 else "listings"
         subject_override = (
             f"{subject_prefix}: "
@@ -335,7 +335,7 @@ async def main():
         db    = ListingDatabase(db_path)
         stats = db.get_stats()
         ok = send_email(config, [], [], db.get_all_active(), stats,
-                        subject_override="🚗 EV Scraper — Test Email")
+                        subject_override="🚗 Car Alert — Test Email")
         logger.info("Test email sent" if ok else "Test email FAILED — check SMTP config")
         return
 
@@ -404,8 +404,13 @@ async def main():
         logger.error(msg, exc_info=True)
         run_errors.append(msg)
 
+    # Optional `sources:` config list gates the secondary scrapers (CarGurus and
+    # Motors are still hardcoded to electric, so a petrol search lists only
+    # autotrader). Absent key = all sources, as before.
+    sources = {s.lower() for s in config.get("sources", ["autotrader", "motors", "cargurus"])}
+
     # --- Motors.co.uk (optional) ---
-    if not args.skip_motors:
+    if not args.skip_motors and "motors" in sources:
         logger.info("--- Motors.co.uk ---")
         try:
             mt_results = await MotorsScraper(config).scrape_all(
@@ -429,7 +434,7 @@ async def main():
             run_errors.append(msg)
 
     # --- CarGurus (optional) ---
-    if not args.skip_cargurus:
+    if not args.skip_cargurus and "cargurus" in sources:
         logger.info("--- CarGurus ---")
         try:
             cg_results = await CarGurusScraper(config).scrape_all(

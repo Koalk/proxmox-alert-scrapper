@@ -1,0 +1,30 @@
+# Car Alert scraper on MEDIACENTRE.
+#   cp config.yaml.example config.yaml   (fill in SMTP + addresses)
+#   docker compose up -d --build
+#   docker compose run --rm car-scraper --dry-run      # test, no email
+#   docker compose logs -f
+name: car-alert-scraper     # pinned so volume names match on every PC (see start.ps1 -CopyData)
+
+services:
+  car-scraper:
+    build: .
+    image: car-scraper:latest
+    container_name: car-scraper
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: Europe/London
+      RUN_AT: "02:00"
+      # RUN_ON_START: "1"     # also scrape immediately when the container starts
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      # Named volumes, not bind mounts: SQLite locking is unreliable on Windows bind mounts.
+      - car-data:/app/data
+      - car-logs:/app/logs
+    shm_size: 1gb          # Chromium needs more than Docker's 64MB /dev/shm
+    mem_limit: 2g
+    cpus: 1.5
+
+volumes:
+  car-data:
+  car-logs:

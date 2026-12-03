@@ -1413,3 +1413,120 @@ class TestDiscardedListings:
         known = db.get_known_listing_ids()
         assert "REAL1" in known
         assert "DISC1" in known
+
+
+# ---------------------------------------------------------------------------
+# Petrol search support: fuel_type list, email CC, themes
+# ---------------------------------------------------------------------------
+
+class TestFuelTypeList:
+    def test_single_fuel_unchanged(self):
+        url = build_autotrader_url({"fuel_type": "Petrol", "make": "Toyota", "model": "Yaris"})
+        assert "fuel-type=Petrol&" in url
+
+    def test_fuel_list_repeats_param(self):
+        url = build_autotrader_url({"fuel_type": ["Petrol", "Petrol Hybrid"]})
+        assert "fuel-type=Petrol&" in url
+        assert "fuel-type=Petrol+Hybrid" in url
+
+
+class TestEmailThemeAndCc:
+    from datetime import datetime as _dt
+
+    def _cfg(self, **email):
+        base = {"smtp_user": "from@example.com", "to": "to@example.com"}
+        base.update(email)
+        return {"email": base}
+
+    def _listing(self):
+        return {
+            "listing_id": "1", "title": "Toyota Yaris 1.5", "price": 8500, "year": 2019,
+            "mileage": 40000, "location": "Leith", "distance_miles": 5,
+            "seller_type": "dealer", "seller_name": "Dealer", "spec_summary": "Manual",
+            "url": "https://example.com/1", "source": "autotrader", "image_urls": [],
+            "attention_check": "", "search_name": "Toyota Yaris", "is_new": 1,
+        }
+
+    def _msg(self, cfg, new=None, **kw):
+        from scraper.emailer import build_message
+        new = [self._listing()] if new is None else new
+        return build_message(cfg, new, [], new, {"total_in_db": len(new)},
+                             now=self._dt(2026, 12, 3, 2, 0), **kw)
+
+    def _html(self, msg):
+        for part in msg.walk():
+            if part.get_content_type() == "text/html":
+                return part.get_payload(decode=True).decode("utf-8")
+
+    def test_cc_header_and_envelope(self):
+        msg, rcpts = self._msg(self._cfg(cc="dbg@example.com"))
+        assert msg["To"] == "to@example.com"
+        assert msg["Cc"] == "dbg@example.com"
+        assert rcpts == ["to@example.com", "dbg@example.com"]
+
+    def test_no_cc_header_when_unset(self):
+        msg, rcpts = self._msg(self._cfg())
+        assert msg["Cc"] is None
+        assert rcpts == ["to@example.com"]
+
+    def test_cc_accepts_list_and_commas(self):
+        _, rcpts = self._msg(self._cfg(cc=["a@x.com", " b@x.com "]))
+        assert rcpts[1:] == ["a@x.com", "b@x.com"]
+        _, rcpts = self._msg(self._cfg(cc="a@x.com, b@x.com"))
+        assert rcpts[1:] == ["a@x.com", "b@x.com"]
+
+    def test_plain_theme_is_default_and_english(self):
+        msg, _ = self._msg(self._cfg(subject_prefix="🚗 Car Alert"))
+        assert msg["Subject"].startswith("🚗 Car Alert: 1 new listing")
+        assert "View on AutoTrader" in self._html(msg)
+        assert "cid:banner" not in self._html(msg)
+
+    def test_italian_theme_subject_html_and_banner(self):
+        msg, _ = self._msg(self._cfg(theme="batman", subject_prefix="🚗 Car Alert",
+                                     recipient_name="Enrico"))
+        assert "Batmobile" in msg["Subject"]
+        assert msg["Subject"].startswith("🚗 Car Alert: ")
+        html = self._html(msg)
+        assert "Enrico" in html
+        assert "Guarda su AutoTrader" in html
+        assert "cid:banner" in html
+        assert "£8,500" in html                       # listing content untouched
+        cids = [p["Content-ID"] for p in msg.walk() if p.get_content_type() == "image/png"]
+        assert cids == ["<banner>"]
+
+    def test_italian_theme_serialises(self):
+        msg, _ = self._msg(self._cfg(theme="italia"))
+        assert msg.as_string()   # non-ASCII subject/body must encode
+
+    def test_welcome_block_only_when_enabled_and_forces_batman(self):
+        on, _ = self._msg(self._cfg(theme="rotate", welcome=True, recipient_name="Enrico"))
+        off, _ = self._msg(self._cfg(theme="rotate", recipient_name="Enrico"))
+        assert "Benvenuto, Enrico" in self._html(on)
+        assert "Batmobil" in on["Subject"]
+        assert "Benvenuto" not in self._html(off)
+
+    def test_rotation_is_stable_per_day_and_covers_all_themes(self):
+        from scraper.email_theme import pick_theme, ROTATION
+        d = self._dt(2026, 12, 3)
+        assert pick_theme({"theme": "rotate"}, d)["name"] == pick_theme({"theme": "rotate"}, d)["name"]
+        seen = {pick_theme({"theme": "rotate"}, self._dt(2026, 12, 1 + i))["name"] for i in range(4)}
+        assert seen == set(ROTATION)
+
+    def test_subject_variants(self):
+        from scraper.email_theme import THEMES, build_subject
+        t = THEMES["kevin"]
+        assert "3" in build_subject(t, "P", 3, 0, False, "d")
+        assert "1 nuova" in build_subject(t, "P", 1, 0, False, "d")
+        assert "nessuna novità" in build_subject(t, "P", 0, 0, False, "d")
+        assert "errori" in build_subject(t, "P", 0, 0, True, "d")
+
+    def test_all_banners_exist(self):
+        from scraper.email_theme import THEMES, ASSETS_DIR
+        for t in THEMES.values():
+            assert (ASSETS_DIR / t["banner"]).is_file()
+
+    def test_candidate_info_yaris_cross_not_shadowed(self):
+        from scraper.emailer import _candidate_info_block
+        assert "WATCH" in _candidate_info_block("Toyota Yaris Cross")
+        assert "ACTIVE" in _candidate_info_block("Toyota Yaris")
+        assert _candidate_info_block("Something Else") == ""

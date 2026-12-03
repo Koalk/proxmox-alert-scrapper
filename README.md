@@ -1,16 +1,17 @@
-# EV Car Alert Scraper 🚗
+# Car Alert Scraper 🚗
 
-> **⚠️ DEPRECATED — June 2026**
-> The car has been purchased. The Proxmox LXC (CT 300, `ev-scraper`, `192.168.194.91`) has been
-> decommissioned and destroyed. This repo is archived for reference only — no scraper is running.
+> **Revived December 2026** as a petrol/hybrid commuter-car search (Edinburgh, £10k cap)
+> for a family member. It originally hunted a used EV (that car was bought in June 2026 and
+> the old Proxmox CT 300 was destroyed). It now runs in **Docker on MEDIACENTRE**; the
+> Proxmox LXC installer (`install.sh`) still works but is no longer the primary deployment.
 
 A resource-conscious Playwright-based scraper that monitors AutoTrader UK
-for used EV listings matching your criteria, emails you a rich HTML digest
+for used cars matching your criteria, emails you a rich HTML digest
 each morning, and saves a JSON file you can load into Claude for discussion.
 
 ## What it does
 
-- Runs headless Chromium overnight (default 2am) on your Proxmox server
+- Runs headless Chromium overnight (default 2am), in Docker (or an LXC)
 - Searches AutoTrader UK for your configured models within your radius
 - Tracks seen listings in SQLite — only emails you genuinely **new** ones
 - Flags price changes on previously seen listings
@@ -21,7 +22,41 @@ each morning, and saves a JSON file you can load into Claude for discussion.
 
 ## Quick Start
 
-### Install on Proxmox (recommended)
+### Start script / moving between PCs (`start.ps1`)
+
+```powershell
+.\start.ps1                         # build + start here (launches Docker Desktop if needed)
+.\start.ps1 -InstallAutostart       # also register a logon task so it returns after a reboot
+.\start.ps1 -Stop                   # stop (history stays in the Docker volumes)
+# Move to MEDIACENTRE (code + config.yaml + dedup DB over SSH; stops the local copy):
+.\start.ps1 -RemoteHost Dasan@192.168.194.148 -CopyData -InstallAutostart
+```
+
+Only one copy should ever run (two would both scrape and email). Note the in-container timer
+does not catch up on missed runs: a PC that sleeps through 02:00 skips that night.
+
+### Docker on MEDIACENTRE (current deployment)
+
+The container schedules itself (02:00 Europe/London, small random jitter) — no Windows
+Task Scheduler involved. Config holds SMTP credentials and is mounted, never baked in.
+
+```bash
+git clone https://github.com/Koalk/proxmox-alert-scrapper && cd proxmox-alert-scrapper
+cp config.yaml.example config.yaml        # fill in SMTP, addresses, postcode
+docker compose up -d --build
+
+docker compose run --rm car-scraper --dry-run     # scrape, no email (uses the same DB volume)
+docker compose run --rm car-scraper --quick       # 1 listing/search sanity check
+docker compose run --rm car-scraper --force-email # scrape + send now
+docker compose logs -f                            # live log; next run time is printed at start
+docker compose exec car-scraper cat /app/data/latest_results.json | head -100
+```
+
+Data lives in the named volumes `car-data` (SQLite + JSON) and `car-logs`. Reset history with
+`docker compose run --rm car-scraper --reset-db`; re-queue everything for the next email with
+`--mark-unsent`. Update: `git pull && docker compose up -d --build`.
+
+### Install on Proxmox (legacy LXC)
 
 Run this on your Proxmox host shell — it creates a self-contained Debian LXC
 container and installs everything inside it:
@@ -67,7 +102,7 @@ source venv/bin/activate
 pip install -r requirements.txt
 playwright install chromium
 
-# 3. Set up a local config (uses relative ./data/ paths, one search enabled)
+# 3. Set up a local config (relative ./data/ paths, small limits)
 cp config.local.yaml.example config.local.yaml
 # Edit config.local.yaml — fill in your postcode and SMTP details
 
@@ -111,6 +146,27 @@ email:
   to: "you@yourdomain.com"
 ```
 
+
+### Email theme, CC and welcome
+
+```yaml
+email:
+  to: "recipient@example.com"
+  cc: "you@gmail.com"        # string, comma list or YAML list; "" = none
+  subject_prefix: "🚗 Car Alert"
+  theme: "rotate"            # plain | rotate | batman | kevin | potter | italia
+  recipient_name: "Enrico"
+  welcome: false             # true = one-off welcome block (forces the batman theme)
+sources: [autotrader]        # CarGurus/Motors are electric-only in code; leave them out
+```
+
+`plain` is the original English layout. The Italian themes only change what surrounds the
+data — banner, colours, fonts, subject, intro, headings, button labels, footer — the listings,
+prices, flags and summary table are identical. `rotate` picks a theme per calendar day.
+Banners are PNGs in `assets/` (regenerate with `tools/make_banners.py`, needs Pillow) and are
+attached inline (CID), so they render without remote images. The per-model reliability notes
+on each card live in `_CANDIDATE_INFO` in `scraper/emailer.py`.
+
 ---
 
 ## Customising Searches
@@ -122,9 +178,9 @@ be overridden per-search under `autotrader:`:
 defaults:
   postcode: "EH1 1YZ"   # your postcode — applies to all searches
   radius: 200            # miles
-  fuel_type: "Electric"
-  year_from: 2021
-  mileage_max: 110000
+  fuel_type: ["Petrol", "Petrol Hybrid"]   # string or list
+  year_from: 2015
+  mileage_max: 80000
 
 searches:
   - name: "Skoda Enyaq iV 80"
