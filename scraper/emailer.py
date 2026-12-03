@@ -242,6 +242,7 @@ def _car_card(listing: dict, badge: str = "", ai_review: dict | None = None,
         "autotrader": "AutoTrader",
         "cargurus": "CarGurus",
         "motors": "Motors.co.uk",
+        "cazoo": "Cazoo",
     }
     source_label = source_labels.get(listing.get("source", ""), "AutoTrader")
 
