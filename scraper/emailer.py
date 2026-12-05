@@ -28,7 +28,6 @@ import logging
 import smtplib
 import ssl
 from datetime import datetime
-from email.mime.application import MIMEApplication
 from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -348,6 +347,54 @@ def _ai_summary_banner(annotations: dict) -> str:
     """
 
 
+def score_listing(l: dict, rank: int, n_ranks: int, price_max: int = 10000) -> float:
+    """Interest score used to shortlist listings (higher = more interesting)."""
+    sc = 0.0
+    # model priority (config order): up to 30
+    sc += 30.0 * (1 - rank / max(n_ranks, 1)) if rank < n_ranks else 0.0
+    price, miles, year = l.get("price"), l.get("mileage"), l.get("year")
+    if price:
+        sc += 20.0 * max(0.0, 1 - price / max(price_max, 1))
+    if miles:
+        sc += 20.0 * max(0.0, 1 - miles / 80000)
+    if year:
+        sc += min(max(year - 2015, 0) * 2.5, 20)
+    flags = (l.get("attention_check") or "")
+    spec = (l.get("spec_summary") or "").lower()
+    if "Part-exchange" in flags:
+        sc += 15
+    if "Warranty" in flags:
+        sc += 5
+    if "Service history" in flags:
+        sc += 5
+    if "gearbox: manual" in spec:
+        sc += 3
+    if "Private seller" in flags:
+        sc -= 5
+    if "Write-off" in flags:
+        sc -= 50
+    if "Commercial use" in flags:
+        sc -= 15
+    if "Very high mileage" in flags:
+        sc -= 10
+    if "Very low price" in flags:
+        sc -= 3   # suspiciously cheap: verify first
+    return sc
+
+
+def shortlist(listings: list, search_order: list[str] | None, n: int,
+              price_max: int = 10000) -> list:
+    """Top-n most interesting listings, best first (model order only counts if search_order is given)."""
+    order = [x.lower() for x in (search_order or [])]
+    rank = {name: i for i, name in enumerate(order)}
+
+    def rk(l):
+        return rank.get((l.get("search_name") or "").lower(), len(order))
+
+    best = sorted(listings, key=lambda l: -score_listing(l, rk(l), len(order), price_max))[:n]
+    return best  # already ordered best-first
+
+
 def build_html_email(
     new_listings: list,
     updated_listings: list,
@@ -362,6 +409,8 @@ def build_html_email(
     recipient_name: str = "",
     welcome: bool = False,
     banner_cid: str | None = None,
+    search_order: list[str] | None = None,
+    price_max: int = 10000,
 ) -> str:
     """Build the full HTML email body.
 
@@ -383,15 +432,27 @@ def build_html_email(
 
     all_unsent = new_listings + updated_listings
 
+    # Priority = order of the searches in config (most wanted model first),
+    # then cheapest first within a model (POA / None last).
+    rank = {n.lower(): i for i, n in enumerate(search_order or [])}
+
+    def _rank(name) -> int:
+        return rank.get((name or "").lower(), len(rank))
+
     def _sort_key(l):
         return (
-            (l.get("price") or 0) == 0,   # POA / None sorts last
+            _rank(l.get("search_name")),
+            (l.get("price") or 0) == 0,
             l.get("price") or 0,
         )
 
+    def _ann_rank(l):
+        a = ann.get(l.get("listing_id")) or ann.get(str(l.get("listing_id") or "")) or {}
+        return a.get("rank", 10**6)
+
     approved_listings = sorted(
         [l for l in all_unsent if (ann.get(l.get("listing_id")) or ann.get(str(l.get("listing_id"))or"") or {}).get("action") == "approved"],
-        key=_sort_key,
+        key=lambda l: (_ann_rank(l),) + _sort_key(l),
     )
     unreviewed_listings = sorted(
         [l for l in all_unsent if not ann.get(l.get("listing_id")) and not ann.get(str(l.get("listing_id") or ""))],
@@ -403,8 +464,14 @@ def build_html_email(
     ]
 
     # Approved first, then unreviewed; flagged excluded from main list
+    # Strict shortlist: only the most interesting few (see score_listing); the
+    # rest are counted in the overflow note. AI-approved picks always lead.
     priority_listings = approved_listings + unreviewed_listings
-    to_show       = priority_listings[:max_email_listings]
+    if approved_listings:
+        # the local LLM already chose the few worth showing: show only those
+        to_show = approved_listings[:max_email_listings]
+    else:
+        to_show = shortlist(unreviewed_listings, search_order, max_email_listings, price_max)
     total_omitted = len(priority_listings) - len(to_show)
 
     def _badge(l):
@@ -452,7 +519,7 @@ def build_html_email(
         by_search[l.get("search_name", "Other")].append(l)
 
     summary_rows = ""
-    for name, items in sorted(by_search.items()):
+    for name, items in sorted(by_search.items(), key=lambda kv: (_rank(kv[0]), kv[0])):
         prices = [i["price"] for i in items if i.get("price")]
         min_p = f"£{min(prices):,}" if prices else "—"
         summary_rows += f"""
@@ -579,6 +646,84 @@ def _addr_list(value) -> list[str]:
     return [v.strip() for v in value if v and v.strip()]
 
 
+def _candidate_info(search_name: str) -> dict | None:
+    low = (search_name or "").lower()
+    for key, val in _CANDIDATE_INFO.items():
+        if key.lower() in low:
+            return val
+    return None
+
+
+def build_chatbot_prompt(config: dict, listings: list, lang: str = "en",
+                         search_order: list[str] | None = None,
+                         max_listings: int = 10) -> str:
+    """Plain-text prompt the buyer can paste into any chatbot to dig into the results."""
+    d = config.get("defaults", {}) or {}
+    it = lang == "it"
+    ordered = shortlist(listings, search_order, max_listings, d.get("price_max", 10000))
+    fuels = ", ".join(d.get("fuel_type", ["Petrol", "Petrol Hybrid"]))
+    who = (config.get("email", {}) or {}).get("recipient_name") or "the buyer"
+
+    blocks = []
+    for n, l in enumerate(ordered, 1):
+        info = _candidate_info(l.get("search_name", "")) or {}
+        px = "Part-exchange" in (l.get("attention_check") or "")
+        lines = [
+            f"{n}. {l.get('title', '')}",
+            f"   Modello cercato: {l.get('search_name', '')}" if it else f"   Searched model: {l.get('search_name', '')}",
+            f"   Prezzo: £{l['price']:,}" if (it and l.get("price")) else (f"   Price: £{l['price']:,}" if l.get("price") else "   Price: POA"),
+            f"   Anno: {l.get('year') or '?'} | Miglia: {l.get('mileage') or '?'} | {l.get('location') or ''}",
+            f"   Venditore: {l.get('seller_name') or l.get('seller_type') or '?'}" if it else f"   Seller: {l.get('seller_name') or l.get('seller_type') or '?'}",
+            f"   Specifiche: {l.get('spec_summary') or '-'}" if it else f"   Specs: {l.get('spec_summary') or '-'}",
+            f"   Segnali: {l.get('attention_check') or '-'}" if it else f"   Signals: {l.get('attention_check') or '-'}",
+            ("   ➕ Il concessionario accetta permuta" if it else "   ➕ Dealer accepts part-exchange") if px else "",
+            (f"   Nota modello: {info.get('blurb', '')} Attenzione: {info.get('gotcha', '')}" if it
+             else f"   Model note: {info.get('blurb', '')} Watch out: {info.get('gotcha', '')}") if info else "",
+            f"   Link: {l.get('url', '')}",
+        ]
+        blocks.append("\n".join(x for x in lines if x))
+    data = "\n\n".join(blocks) or ("(nessun annuncio)" if it else "(no listings)")
+
+    if it:
+        return f"""Sei un esperto di auto usate nel Regno Unito. Ti aiuto a scegliere un'auto per {who}.
+
+CONTESTO
+- Cerca un'auto usata ({fuels}) con budget massimo £{d.get('price_max', 10000)}, vicino a {d.get('postcode', 'Edimburgo')} (raggio {d.get('radius', 100)} miglia).
+- Priorità: affidabilità e bassi costi di gestione (assicurazione, consumi, ricambi). Cambio manuale preferito, automatico accettabile.
+- Vuole togliersi il pensiero dell'auto attuale: vale poco (circa £800), quindi una permuta presso il concessionario (segnalata con ➕) è un vantaggio.
+- Gli annunci sono elencati dal più interessante (secondo un punteggio automatico).
+
+ANNUNCI
+{data}
+
+COSA TI CHIEDO
+1. Scegli i 3 migliori acquisti e spiega perché (affidabilità, costi, rapporto qualità/prezzo, permuta).
+2. Segnala per ogni annuncio i rischi o i punti deboli (chilometraggio, età, cambio, motore noto per problemi, venditore).
+3. Per i primi 3 scrivimi le domande da fare al venditore e i controlli da fare di persona (storico tagliandi, HPI, MOT, cinghia/catena, ecc.).
+4. Stima i costi annui (assicurazione in classe bassa, bollo, consumi) e un prezzo di trattativa realistico.
+5. Dimmi se qualche annuncio sembra troppo bello per essere vero.
+Rispondi in italiano, in modo breve e pratico."""
+    return f"""You are a UK used-car expert. Help me choose a car for {who}.
+
+CONTEXT
+- Looking for a used car ({fuels}) up to £{d.get('price_max', 10000)}, near {d.get('postcode', 'Edinburgh')} (within {d.get('radius', 100)} miles).
+- Priorities: reliability and low running costs (insurance, fuel, parts). Manual preferred, automatic acceptable.
+- Wants to get rid of the current car: worth about £800, so a dealer part-exchange (marked ➕) is a plus.
+- Listings are listed most-interesting first (automatic score).
+
+LISTINGS
+{data}
+
+WHAT I NEED
+1. Pick the top 3 buys and say why (reliability, costs, value, part-exchange).
+2. List the risks/weak points of each listing (mileage, age, gearbox, known engine issues, seller).
+3. For the top 3, give questions to ask the seller and checks to do in person (service history, HPI, MOT, belt/chain, etc.).
+4. Estimate yearly costs (insurance, road tax, fuel) and a realistic negotiation price.
+5. Tell me if any listing looks too good to be true.
+Keep it short and practical."""
+
+
+
 def build_message(
     config: dict,
     new_listings: list,
@@ -626,6 +771,7 @@ def build_message(
         recipient_name=email_cfg.get("recipient_name", ""),
         welcome=bool(email_cfg.get("welcome")),
         banner_cid="banner" if banner_bytes else None,
+        price_max=(config.get("defaults") or {}).get("price_max", 10000),
     )
 
     to_addrs = _addr_list(email_cfg.get("to"))
@@ -653,19 +799,18 @@ def build_message(
     else:
         msg.attach(body_part)
 
-    # Attach JSON export if it exists
-    if json_path and Path(json_path).exists():
-        try:
-            with open(json_path, "rb") as f:
-                attachment = MIMEApplication(f.read(), _subtype="json")
-            attachment.add_header(
-                "Content-Disposition",
-                "attachment",
-                filename="latest_results.json",
-            )
-            msg.attach(attachment)
-        except Exception as exc:
-            logger.warning(f"Could not attach JSON file (non-fatal): {exc}")
+    # Attach a ready-to-paste chatbot prompt (replaces the old raw JSON export)
+    try:
+        prompt = build_chatbot_prompt(
+            config, new_listings + updated_listings, theme.get("lang", "en"),
+        )
+        attachment = MIMEText(prompt, "plain", "utf-8")
+        attachment.add_header(
+            "Content-Disposition", "attachment", filename="prompt_chatbot.txt",
+        )
+        msg.attach(attachment)
+    except Exception as exc:
+        logger.warning(f"Could not attach chatbot prompt (non-fatal): {exc}")
 
     return msg, to_addrs + cc_addrs
 

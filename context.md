@@ -1,12 +1,58 @@
 # EV Scraper — Coding Assistant Context
 # Repo: https://github.com/Koalk/proxmox-alert-scrapper
 
-## Status — revived December 2026
+## Status — PAUSED 2026-12-05 (a car was found; no more emails). Revived December 2026 (CURRENT; sections below the "DO NOT" divider describing EV work are historical)
+
 The EV hunt ended June 2026 (car bought, Proxmox CT 300 destroyed). The scraper was revived
-for a petrol/hybrid commuter search (Edinburgh, £10k) and now runs in Docker on MEDIACENTRE
-(`docker-compose.yml`, built-in 02:00 scheduler). Email has Italian rotating themes, CC and
-a `sources:` gate (CarGurus/Motors are electric-only in code). The old agent-network
-integration (`agent_dashboard_url`) is unused. Below is the original EV-era description.
+for a **petrol/hybrid commuter-car search for Enrico** and runs in Docker on MEDIACENTRE
+(`docker-compose.yml`, `start.ps1`, built-in 02:0x Europe/London scheduler, autostart task
+`CarAlertScraper`). The old agent-network integration (`agent_dashboard_url`) is unused.
+
+### Paused
+Stopped on 2026-12-05 because Enrico found a car: `.\start.ps1 -Stop` (container removed; data volumes
+`car-alert-scraper_car-data` / `car-logs` kept) and `.\start.ps1 -RemoveAutostart` (scheduled task removed).
+To resume: `.\start.ps1 -InstallAutostart`. The `config.yaml` (with the SMTP password) stays on MEDIACENTRE.
+
+### The current search
+- **Where/what:** postcode EH14 2PG (Edinburgh), radius 100 mi, fuel Petrol + Petrol Hybrid
+  (no diesel / plug-in / EV), price ≤ £10,000, year ≥ 2015 (Euro 6; Edinburgh LEZ), mileage ≤ 80,000
+  (tighter per model). Manual preferred, automatic acceptable (gearbox is shown on each card, not filtered).
+- **8 searches (config order is NOT a ranking; changed Dec 2026 — Enrico wants a bigger car, no Dacia):** Skoda Octavia, Mazda CX-5,
+  Toyota Auris Hybrid, Nissan Qashqai, Kia Sportage, Hyundai Tucson, Honda CR-V, Suzuki Vitara. All carry
+  `exclude_keywords` for taxi/private hire/PCO/Uber. Small cars + Dacias were removed.
+  Each has a per-model reliability note on the card (`_CANDIDATE_INFO` in `scraper/emailer.py`).
+- **Sources:** `sources: [autotrader, cazoo]`. Motors.co.uk is dead ("Motors is now Cazoo"); CarGurus blocks
+  headless browsers ("Verification Required") and both are electric-only in code. Gumtree and Exchange & Mart load
+  headless but have no scraper yet.
+- **Email:** to Enrico, CC the owner; Italian rotating themes (batman/kevin/potter/italia); top
+  `limits.max_email_listings` (8) cards only; attachment `prompt_chatbot.txt`.
+- **Priorities (owner's):** reliability and low running costs; getting rid of Enrico's current car (~£800), so
+  dealers accepting part-exchange get a big green "+".
+
+### Changes since the revival (Dec 2026), newest first
+- **Shortlist + local LLM:** `scraper/llm_rank.py` — heuristic `score_listing` (emailer.py) pre-selects `llm.pool`
+  candidates, Ollama (`qwen2.5:7b` at `host.docker.internal:11434`) picks `llm.top_n`; card reasons are built from
+  listing data (a 7B model invents numbers); falls back to heuristic top 8 if Ollama is down. Model order in
+  `searches:` deliberately does not affect ranking. Wired in `main.py` just before `send_email`. Tests: `tests/test_llm_rank.py`.
+- **Cazoo scraper** (`scraper/cazoo.py`, opt-in via `sources`, `--skip-cazoo`), built in a separate worktree and merged to main.
+- **Chatbot prompt:** email attaches `prompt_chatbot.txt` (context + top listings + 5 questions, Italian for Italian themes)
+  instead of the raw JSON; `latest_results.json` is still written to the data volume.
+- **Welcome block** no longer reveals the daily theme rotation; it briefly lists what the email contains and that "+" = part-exchange.
+  Set `email.welcome: false` after the first email.
+- **Part-exchange flag:** `_PART_EXCHANGE_RE` in `scraper/autotrader.py` → `PART_EXCHANGE_FLAG` in attention_check
+  → "+" badge in `_car_card`. Only catches explicit wording ("part exchange welcome/available/considered/accepted").
+- **Code-review pass** (healthcheck tz bug, HTML escaping, connection leaks, dependency bumps), Italian themes + CC,
+  `require_one_of` / spec_summary filters, Docker deployment.
+
+### Operating notes
+- `config.yaml` is gitignored and holds the Gmail app password (16 chars; shorter ones fail with
+  "Connection unexpectedly closed"). Never commit or print it.
+- `docker compose run` in this repo uses the live data volumes; test other work in a separate worktree/image tag
+  with a throwaway DB. Update the runner with `.\start.ps1` (rebuilds and recreates) after changing code or config.
+- Host has no Python deps: run `pytest` in the image (`docker run --rm -v "$PWD:/app" -w /app --entrypoint sh car-scraper:latest ...`
+  after `pip install -r requirements-dev.txt`). Two `TestCheckForUpdate` tests need `git` and fail in the slim image.
+
+---
 
 ## What this project was
 

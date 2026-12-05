@@ -47,7 +47,17 @@ limits:
   max_pages_per_search: 2              # sorted price-asc: pages 1-2 = the cheapest
   max_listings_per_search: 20
   max_images_per_listing: 3
-  max_email_listings: 20
+  max_email_listings: 8
+
+# --- Local LLM ranking (Ollama on MEDIACENTRE) ---
+# Picks the few most interesting listings; falls back to the heuristic score if down.
+llm:
+  enabled: true
+  url: "http://host.docker.internal:11434"
+  model: "qwen2.5:7b"
+  top_n: 6
+  pool: 20
+  timeout_s: 240
 
 # --- Database ---
 database:

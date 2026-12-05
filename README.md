@@ -1,5 +1,7 @@
 # Car Alert Scraper 🚗
 
+> **PAUSED 2026-12-05** (a car was found). Resume with `.\start.ps1 -InstallAutostart`.
+>
 > **Revived December 2026** as a petrol/hybrid commuter-car search (Edinburgh, £10k cap)
 > for a family member. It originally hunted a used EV (that car was bought in June 2026 and
 > the old Proxmox CT 300 was destroyed). It now runs in **Docker on MEDIACENTRE**; the
@@ -16,7 +18,8 @@ each morning, and saves a JSON file you can load into Claude for discussion.
 - Tracks seen listings in SQLite — only emails you genuinely **new** ones
 - Flags price changes on previously seen listings
 - Produces a clean HTML email with photos, price, mileage, location, flags
-- Saves `latest_results.json` for easy review or pasting into Claude
+- Shortlists only the few most interesting listings (local Ollama model picks, heuristic fallback) and shows a big green **+** when the dealer accepts part-exchange
+- Attaches `prompt_chatbot.txt` (ready-to-paste chatbot prompt with the top picks); `latest_results.json` is still written to the data volume
 
 ---
 
@@ -168,6 +171,38 @@ Banners are PNGs in `assets/` (regenerate with `tools/make_banners.py`, needs Pi
 attached inline (CID), so they render without remote images. The per-model reliability notes
 on each card live in `_CANDIDATE_INFO` in `scraper/emailer.py`.
 
+### The current search (Dec 2026)
+
+Petrol / petrol-hybrid only, ≤ £10,000, 2015+, ≤ 80k miles, within 100 miles of EH14 2PG
+(Edinburgh). 8 bigger-car models (Enrico wants
+a bigger car, no Dacia, no ex-taxi/Uber): Skoda Octavia, Mazda CX-5, Toyota Auris Hybrid, Nissan Qashqai,
+Kia Sportage, Hyundai Tucson, Honda CR-V, Suzuki Vitara. Sources: AutoTrader and
+Cazoo (`sources: [autotrader, cazoo]`). Priorities: reliability, low running costs, and dealers
+that take a part-exchange (the big green **+**). See `context.md` for the change history.
+
+### Shortlist and local-LLM ranking
+
+Only `limits.max_email_listings` cards (default 8) are shown; the rest are summarised in a
+"not shown" note. A heuristic score (`score_listing` in `scraper/emailer.py`: price, mileage,
+year, part-exchange, warranty, service history, manual gearbox; penalties for write-off,
+ex-fleet, private seller, very high mileage) pre-selects `llm.pool` candidates, and a local
+Ollama model (`scraper/llm_rank.py`) picks the best `llm.top_n`. Model order in `searches:` does
+**not** affect ranking. If Ollama is unreachable the heuristic top 8 is used.
+
+```yaml
+llm:
+  enabled: true
+  url: "http://host.docker.internal:11434"   # Ollama on the Docker host
+  model: "qwen2.5:7b"
+  top_n: 6
+  pool: 20
+  timeout_s: 240
+```
+
+Per-card reasons are built from the listing's own data (a 7B model invents numbers); the
+model only chooses and orders, and writes the one-line verdict. Part-exchange detection is a
+text match in `scraper/autotrader.py` (`_PART_EXCHANGE_RE`); it only catches explicit wording.
+
 ---
 
 ## Customising Searches
@@ -277,6 +312,8 @@ The scraper will also notify you in the email digest when new commits are availa
 ---
 
 ## The JSON file
+
+(No longer attached to the email — the email carries `prompt_chatbot.txt` instead. The file is still written to `/app/data/`.)
 
 `latest_results.json` is structured for easy reading and for pasting into Claude:
 

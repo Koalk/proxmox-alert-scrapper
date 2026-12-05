@@ -132,14 +132,17 @@ _ITALIAN_BASE: dict = {
     ),
     "welcome": (
         "<strong>Benvenuto, {nome}!</strong> Questa è la prima mail del tuo servizio "
-        "personale di cacciatori di auto. La ricerca gira di notte, mentre dormi, e "
-        "ogni mattina ricevi soltanto gli annunci <em>nuovi</em> o con il prezzo "
-        "cambiato: benzina o ibrido, con budget e distanza decisi insieme, e la "
-        "priorità a affidabilità e costi di gestione. Il tema della mail cambia ogni "
-        "giorno (Batman, <em>Mamma, ho perso l'aereo</em>, Harry Potter, Italia) ma i "
-        "dati sono sempre gli stessi. Qui sotto trovi tutto quello che è in vendita "
-        "adesso, dal più economico in su: dai un'occhiata anche alle note “Info sul "
-        "modello”. Buona caccia!"
+        "personale di caccia alle auto. Ogni mattina ricevi solo gli annunci "
+        "<em>nuovi</em> o con il prezzo cambiato: benzina o ibrido, nel budget deciso "
+        "insieme, in ordine di priorità (affidabilità e costi di gestione prima di "
+        "tutto). Su ogni scheda guarda: il <strong>prezzo</strong>, "
+        "<strong>anno e chilometri</strong>, il <strong>cambio</strong> (manuale o "
+        "automatico), le <strong>etichette</strong> colorate (storico tagliandi, "
+        "garanzia, venditore privato, segnali da controllare) e le note "
+        "“Info sul modello”. Un grosso <strong style=\"color:#28a745;\">+</strong> "
+        "verde accanto al prezzo significa che il concessionario accetta la tua "
+        "auto attuale in permuta. In allegato trovi anche un testo da incollare in "
+        "un chatbot per approfondire le offerte. Buona caccia!"
     ),
 }
 

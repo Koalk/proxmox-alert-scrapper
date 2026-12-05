@@ -609,8 +609,24 @@ async def main():
                 f"Sending email: {len(new_listings)} new, {len(updated_listings)} price changes"
                 + (f", {len(run_errors)} error(s)" if run_errors else "")
             )
+            annotations = None
+            try:
+                from scraper.emailer import shortlist
+                from scraper.llm_rank import rank_with_llm
+                price_max = (config.get("defaults") or {}).get("price_max", 10000)
+                ann, verdict = rank_with_llm(
+                    config, unsent,
+                    lambda ls, n: shortlist(ls, None, n, price_max),
+                )
+                if ann:
+                    if verdict:
+                        ann["_verdict"] = verdict
+                    annotations = ann
+            except Exception as exc:
+                logger.warning(f"LLM ranking skipped (non-fatal): {exc}")
             ok = send_email(config, new_listings, updated_listings,
                             all_active, stats, update_info=update_info,
+                            annotations=annotations,
                             run_errors=run_errors if run_errors else None,
                             max_email_listings=max_email_listings,
                             json_path=json_path)
