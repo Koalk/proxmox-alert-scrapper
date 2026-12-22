@@ -1,0 +1,15 @@
+.git
+.github
+.serena
+.pytest_cache
+__pycache__
+*.pyc
+venv
+data
+logs
+tests
+tools
+config.yaml
+config.local.yaml
+.app-password
+ev-scraper.log

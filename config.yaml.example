@@ -1,0 +1,88 @@
+# ============================================================
+# Car Alert Scraper — example config (copy to config.yaml)
+# config.yaml is gitignored: it holds SMTP credentials. Do NOT commit it.
+# ============================================================
+
+# --- Email Settings ---
+email:
+  smtp_host: "smtp.gmail.com"
+  smtp_port: 587
+  smtp_user: "you@gmail.com"
+  smtp_password: "your_app_password"   # Gmail: use an App Password
+  to: "you@gmail.com"
+  cc: ""                               # string or list, "" = none
+  subject_prefix: "🚗 Car Alert"
+
+# Which sites to scrape: autotrader, cazoo, motors, cargurus.
+# Motors and CarGurus only search for electric cars.
+sources: [autotrader, cazoo]
+
+# --- Search Defaults (any of these can be overridden per search) ---
+defaults:
+  postcode: "SW1A 1AA"                 # your postcode
+  radius: 50                           # miles
+  fuel_type: ["Petrol", "Petrol Hybrid"]   # or a single string, e.g. "Electric"
+  price_max: 15000
+  year_from: 2018
+  mileage_max: 60000
+
+# Listings cheaper than this are flagged for a closer look.
+flags:
+  very_low_price: 5000
+
+# --- Resource Limits ---
+limits:
+  max_concurrent_pages: 1
+  page_timeout_ms: 30000
+  scroll_pause_ms: 1500
+  request_delay_ms: 3000
+  search_delay_ms: 8000
+  max_pages_per_search: 2              # results are sorted price-ascending
+  max_listings_per_search: 20
+  max_images_per_listing: 3
+  max_email_listings: 8
+
+# --- Optional: rank the shortlist with a local Ollama model ---
+# Falls back to the built-in score if disabled or unreachable.
+llm:
+  enabled: false
+  url: "http://host.docker.internal:11434"
+  model: "qwen2.5:7b"
+  top_n: 6
+  pool: 20
+  timeout_s: 240
+
+# --- Database ---
+database:
+  path: "/app/data/listings.db"
+
+# --- Output ---
+output:
+  json_path: "/app/data/latest_results.json"
+  log_path: "/app/logs/scraper.log"
+
+# --- Searches ---
+searches:
+
+  - name: "Ford Focus"
+    enabled: true
+    autotrader: {make: "Ford", model: "Focus"}
+    require_keywords: []               # ALL must appear in title/spec
+    exclude_keywords: ["taxi"]         # ANY triggers exclusion
+    # Optional: shown as "About this model" on each card.
+    notes:
+      status: "ACTIVE"
+      blurb: "Your own notes on why this model is on the list."
+      gotcha: "What to check before buying one."
+
+  - name: "Volkswagen Golf"
+    enabled: true
+    autotrader: {make: "Volkswagen", model: "Golf", price_max: 17000, radius: 100}
+    require_keywords: []
+    exclude_keywords: []
+
+  - name: "Mazda 3"
+    enabled: false                     # paused without deleting it
+    autotrader: {make: "Mazda", model: "Mazda3", mileage_max: 40000}
+    require_keywords: []
+    exclude_keywords: []
